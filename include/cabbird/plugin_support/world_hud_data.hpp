@@ -206,11 +206,35 @@ inline Object* MapRow(Runtime& r, const Scene& scene, std::int32_t id) {
     return row && Get<std::int32_t>(r, row, "get_id") == id ? row : nullptr;
 }
 
+// A dynamic position identifies the nest even when a different object occupies it.
+// Older clients may not expose this field. Never discard the egg for that reason.
+inline std::int32_t EggNestId(Runtime& r, Object* dynamic) {
+    if (auto* field = r.TryField(r.Api().v1.il2cpp_object_get_class(dynamic), "dynamicRefreshPosId", kInt))
+        return r.Read<std::int32_t>(dynamic, field);
+    return 0;
+}
+
 // mapListed is membership in the current map's KiboEgg lists. Spawn tables,
 // event rewards and the untyped list of loaded units do not prove membership.
 struct WorldEgg { Point position; std::int32_t spawner{}; bool visible{}; };
 inline std::optional<WorldEgg> ReadWorldEgg(Runtime& r, const Scene& scene, std::int32_t id,
-                                            std::int32_t eggKind, bool mapListed) {
+                                            std::int32_t eggKind, bool mapListed, std::int32_t* nestId = nullptr) {
+    constexpr auto dynamicType = "Azur.Gameplay.Table.WorldMapObjCfgData";
+    if (nestId) *nestId = 0;
+    const auto matchesMap = [&](Object* data) {
+        if (r.Read<std::int32_t>(data, "worldMapId", kInt) != id) return false;
+        const auto map = r.Read<std::int32_t>(data, "mapId", kInt);
+        return map <= 0 || map == scene.id;
+    };
+    const auto readNest = [&](Object* verified = nullptr) {
+        try {
+            if (!verified) {
+                verified = Ref(r, scene.map, "GetDynamicData", dynamicType, {kInt}, {&id});
+                if (!verified || !matchesMap(verified)) return;
+            }
+            *nestId = EggNestId(r, verified);
+        } catch (const std::runtime_error&) {} // The optional nest is unknown, the egg is still valid.
+    };
     auto* unit = Unit(r, scene, id);
     if (unit && r.Read<std::int32_t>(unit, "ObjectType", kObjectKind) != eggKind) return std::nullopt;
     if (!mapListed && !unit) return std::nullopt;
@@ -220,19 +244,18 @@ inline std::optional<WorldEgg> ReadWorldEgg(Runtime& r, const Scene& scene, std:
     if (unit) {
         if (const auto visible = VisibleEggData(r, unit)) {
             if (!record && Get<bool>(r, scene.map, "IsObjectComplete", kBool, {kInt}, {&id})) return std::nullopt;
+            if (nestId && mapListed) readNest();
             return WorldEgg{visible->position, visible->spawner, true};
         }
     }
     if (!mapListed || !record) return std::nullopt;
 
     WorldEgg egg{};
-    constexpr auto dynamicType = "Azur.Gameplay.Table.WorldMapObjCfgData";
     if (auto* dynamic = Ref(r, scene.map, "GetDynamicData", dynamicType, {kInt}, {&id})) {
-        if (r.Read<std::int32_t>(dynamic, "worldMapId", kInt) != id) return std::nullopt;
-        const auto map = r.Read<std::int32_t>(dynamic, "mapId", kInt);
-        if (map > 0 && map != scene.id) return std::nullopt;
+        if (!matchesMap(dynamic)) return std::nullopt;
         egg.spawner = r.Read<std::int32_t>(dynamic, "spawnerId", kInt);
         egg.position = r.Read<Point>(dynamic, "pos", kVector);
+        if (nestId) readNest(dynamic);
     } else if (auto* row = MapRow(r, scene, id)) {
         egg.spawner = Get<std::int32_t>(r, row, "get_spawnerId");
         egg.position = Get<Point>(r, row, "get_Position", kVector);

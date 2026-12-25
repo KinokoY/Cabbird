@@ -60,6 +60,7 @@
     "mark.live": "{0}m",
     "mark.map": "约 {0}m",
     "scan.empty": "当前地图未发现已确认的奇波蛋",
-    "scan.unavailable": "本次未能完整核实当前地图的奇波蛋"
+    "scan.unavailable": "本次未能完整核实当前地图的奇波蛋",
+    "log.visit-failed": "无法保存奇波蛋进图记录，请检查插件状态目录和日志服务"
   }
 }

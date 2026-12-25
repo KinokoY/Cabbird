@@ -60,6 +60,7 @@
     "mark.live": "{0}m",
     "mark.map": "約 {0}m",
     "scan.empty": "目前地圖未發現已確認的奇波蛋",
-    "scan.unavailable": "本次未能完整核實目前地圖的奇波蛋"
+    "scan.unavailable": "本次未能完整核實目前地圖的奇波蛋",
+    "log.visit-failed": "無法儲存奇波蛋進圖紀錄，請檢查外掛狀態目錄和日誌服務"
   }
 }

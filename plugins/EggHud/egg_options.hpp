@@ -98,6 +98,9 @@ public:
         std::uint64_t species{allSpecies};
         bool operator==(const Settings&) const = default;
     };
+    static constexpr Settings HighRarity(int advanced = 1, int lock = 0) {
+        return {advanced, lock, allRare, 0, rareRegion, 0};
+    }
 
     std::string_view Name(int index) const { return eggNames_[index]; }
     std::string_view ElementName(int index) const { return elementNames_[index]; }
@@ -281,7 +284,7 @@ private:
         if (ui.button) {
             if (item(all_)) settings = {settings.advanced, settings.lock};
             if (item(clear_)) settings = {settings.advanced, settings.lock, 0, 0, 0, 0};
-            if (item(high_)) settings = {settings.advanced, settings.lock, allRare, 0, rareRegion, 0};
+            if (item(high_)) settings = HighRarity(settings.advanced, settings.lock);
         }
         const auto group = [&](Group& labels, auto& mask, auto full, auto visible) {
             if (ui.text_wrapped) ui.text_wrapped(ui.user, StringView(labels.title));

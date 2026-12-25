@@ -46,6 +46,7 @@
       "id": "cabbird.scheduler",
       "minVersion": 1
     },
+    { "id": "cabbird.plugin-state", "minVersion": 1 },
     {
       "id": "cabbird.unity.player",
       "minVersion": 1

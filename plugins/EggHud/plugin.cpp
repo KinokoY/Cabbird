@@ -1,5 +1,6 @@
 #include "cabbird/plugin_support/world_hud.hpp"
 #include "egg_guide.hpp"
+#include "visit_log.hpp"
 #include "egg_options.hpp"
 #include <atomic>
 #include <map>
@@ -120,6 +121,7 @@ public:
     static constexpr auto interval = std::chrono::milliseconds(900);
     static constexpr float defaultRange = 5000, maxRange = egg_hud::Options::maxRange;
     static constexpr bool uniqueSpecies = false;
+    egg_hud::VisitLog visits;
 
     static std::string Title(const cabbird::sdk::Localizer& text) { return text.Text("window.title", "Wild Egg HUD"); }
     void PrepareLabels(const cabbird::sdk::Localizer& text) { options_.PrepareLabels(text); }
@@ -215,6 +217,7 @@ public:
     // Loaded units may reach the scene before their map record is published.
     // The loaded-unit scan shares the same per-frame budget as the map lists.
     std::vector<std::int32_t> LoadedIds(Runtime& r, const Scene& scene, Clock::time_point now) {
+        visits.BeginScan();
         if (!scene.manager) return {};
         if (now < nextUnits_) return std::exchange(loaded_, {});
         nextUnits_ = now + std::chrono::milliseconds(2700);
@@ -226,7 +229,8 @@ public:
     }
     bool ReadLoaded(Runtime& r, const Scene& scene, std::vector<Mark>& pending, std::int32_t id,
                     std::int32_t kind, bool mapListed) {
-        const auto egg = ReadWorldEgg(r, scene, id, kind, mapListed);
+        std::int32_t nest{};
+        const auto egg = ReadWorldEgg(r, scene, id, kind, mapListed, visits.Recording() ? &nest : nullptr);
         if (!egg) return false;
         if (egg->visible) {
             loaded_.push_back(id);
@@ -235,6 +239,10 @@ public:
         const auto& style = SpawnStyle(r, egg->spawner);
         pending.push_back({id, egg->position, style.name, 0, 0, style.quality, !egg->visible, style.special, style.icon});
         pending.back().spawner = style.spawner;
+        if (visits.Recording()) {
+            const bool high = MatchesEgg(egg_hud::Options::HighRarity(), EggCategory(style.spawner));
+            visits.Add({id, nest, egg->spawner, egg->position, style.name, style.quality, egg->visible, high});
+        }
         return egg->visible;
     }
 

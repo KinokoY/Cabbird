@@ -357,6 +357,7 @@ inline std::size_t DrawMarkers(const CabbirdUiServiceV1& ui, const CabbirdTextur
 template<class Scanner>
 struct Plugin {
     static constexpr bool hasFilters = requires { &Scanner::DrawControls; };
+    static constexpr bool hasVisitLog = requires(Scanner& s) { s.visits; };
 
     struct Context {
         explicit Context(const CabbirdHostApiV1* host) : text(host) {}
@@ -440,6 +441,9 @@ struct Plugin {
             // snapshot is already maintained by the host, so check it first.
             if (!valid) {
                 if (c.scene && now - c.lastPlayer < std::chrono::milliseconds(150)) return sdk::Ok();
+                // Losing control (e.g. mounting) alone does not end a map visit.
+                if constexpr (hasVisitLog)
+                    if (c.scanner.visits.InWorld()) c.scanner.visits.Observe(CurrentScene(r));
                 if constexpr (hasFilters) c.scanner.ResetGuide();
                 ForgetScene(c);
                 if (c.icons.HasWork() || c.icons.NeedsCleanup()) c.icons.Stop(r);
@@ -448,6 +452,7 @@ struct Plugin {
                 return sdk::Ok();
             }
             const auto scene = CurrentScene(r);
+            if constexpr (hasVisitLog) c.scanner.visits.Observe(scene);
             c.lastPlayer = now;
             if (scene.id != c.scene || p.generation != c.generation) {
                 ForgetScene(c);
@@ -481,6 +486,8 @@ struct Plugin {
                 if (!c.scanner.Prepare(r)) return sdk::Ok();
             }
             const auto completed = Step(r, scene, c.scan, c.scanner, now);
+            if constexpr (hasVisitLog)
+                if (completed) c.scanner.visits.Finish(scene.manager && c.scan.mapError.empty());
             if constexpr (hasFilters)
                 if (completed) c.scanner.PublishChoices(c.scan.ready, c.text);
             if constexpr (!Scanner::uniqueSpecies) {
@@ -702,6 +709,8 @@ struct Plugin {
                 schema["properties"]["show_names"] = ToggleSchema();
                 Scanner::ExtendSchema(schema);
             }
+            if constexpr (hasVisitLog)
+                c->scanner.visits.Bind(host, c->core, c->text);
             const auto status = c->config.Bind(host, Scanner::pluginId, schema);
             if (!Succeeded(status)) return status;
             try {
@@ -779,6 +788,7 @@ struct Plugin {
     static CabbirdStatusV1 CABBIRD_CALL Stop(void* raw, std::uint32_t) noexcept {
         auto& c = *static_cast<Context*>(raw);
         const bool configSaved = c.config.Stop();
+        if constexpr (hasVisitLog) c.scanner.visits.Flush();
         CabbirdStatusV1 result = sdk::Ok();
         if (c.cleanup.id) {
             const auto status = c.lifecycle->unregister_stop_cleanup(c.lifecycle->user, c.cleanup);
