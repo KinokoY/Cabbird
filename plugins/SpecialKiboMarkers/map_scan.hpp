@@ -26,6 +26,7 @@ public:
               bool markersReady = true) noexcept;
     void Cancel(const cabbird::sdk::il2cpp::Context&) noexcept;
     [[nodiscard]] ScanSnapshot Snapshot() const noexcept;
+    [[nodiscard]] std::int32_t ObservedMap() const noexcept;
     CabbirdStatusV1 Cleanup(const cabbird::sdk::il2cpp::Context&) noexcept;
     [[nodiscard]] bool Stopped() const noexcept;
     [[nodiscard]] bool InProgress() const noexcept;

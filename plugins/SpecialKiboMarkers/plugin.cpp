@@ -5,6 +5,7 @@
 #include "cabbird/sdk/services/ui_resources.h"
 #include "cabbird/plugin_support/spatial.hpp"
 #include "map_scan.hpp"
+#include "hud_trace.hpp"
 
 #include <array>
 #include <atomic>
@@ -37,19 +38,22 @@ template<class T> const T* Query(const CabbirdHostApiV1* host, std::string_view 
 }
 // Window, hotkey and Game callbacks share only commands and value snapshots.
 class ScanPanel {
+    struct View : ScanSnapshot {
+        special_kibo::TargetSamples samples{};
+    };
     mutable std::mutex mutex_;
-    ScanSnapshot state_{};
+    View state_{};
     bool stop_{};
 public:
     void RequestScan() {
         std::scoped_lock lock(mutex_);
-        if (!state_.Busy()) state_ = {ScanPhase::Queued};
+        if (!state_.Busy()) state_ = {{ScanPhase::Queued}, {}};
     }
     void Stop() {
         std::scoped_lock lock(mutex_);
         if (state_.Busy()) stop_ = true;
     }
-    ScanSnapshot Read() const {
+    View Read() const {
         std::scoped_lock lock(mutex_);
         return state_;
     }
@@ -57,9 +61,9 @@ public:
         std::scoped_lock lock(mutex_);
         return std::exchange(stop_, false);
     }
-    void Publish(ScanSnapshot next) {
+    void Publish(ScanSnapshot next, special_kibo::TargetSamples samples = {}) {
         std::scoped_lock lock(mutex_);
-        state_ = next;
+        state_ = {next, samples};
         if (!state_.Busy()) stop_ = false;
     }
 };
@@ -85,6 +89,8 @@ struct Context {
     const Method *getManager{}, *refresh{}, *tipsCount{};
     CabbirdFieldInfoV1* tipsTargets{};
     std::atomic<std::int32_t> targets{-1};
+    special_kibo::CollectionIdentity collection;
+    special_kibo::HudTrace trace;
     CabbirdIl2CppClassV1* managerClass{};
     std::array<std::uint32_t, kFields.size()> offsets{};
     bool bound{};
@@ -167,6 +173,7 @@ std::int32_t TargetCount(Context& c, const Runtime& runtime, Object* manager) no
         }
         Object* dictionary{};
         api.il2cpp_field_get_value(manager, c.tipsTargets, &dictionary);
+        c.collection.Observe(api, dictionary);
         if (!dictionary) return -1;
         if (!c.tipsCount) {
             const auto* method = runtime.FindMethodBySignature(api.il2cpp_object_get_class(dictionary), "get_Count", {});
@@ -212,7 +219,7 @@ bool Restore(Context& c, const Runtime& runtime, Object* current) {
     c.owner = {};
     return true;
 }
-bool Apply(Context& c, const Runtime& runtime, Object* manager) {
+bool Apply(Context& c, const Runtime& runtime, Object* manager, bool& attached) {
     const auto& api = runtime.Functions();
     if (c.applied && c.owner && api.il2cpp_gchandle_get_target(c.owner) == manager) return true;
     if (!Restore(c, runtime, manager)) return false;
@@ -229,40 +236,40 @@ bool Apply(Context& c, const Runtime& runtime, Object* manager) {
             return false;
         }
     }
-    if (Refresh(c, runtime, manager)) { c.applied = true; return true; }
+    if (Refresh(c, runtime, manager)) { c.applied = true; attached = true; return true; }
     static_cast<void>(Restore(c, runtime, manager));
     return false;
 }
-void UpdateScan(Context& c, const Runtime& runtime, Object* manager) {
-    if (!manager) c.targets.store(-1);
-    const bool automatic = c.automatic.load();
+void UpdateScan(Context& c, const Runtime& runtime, Object* manager, bool attached, std::string_view status) {
     const auto before = c.scan->Snapshot();
     const bool cancel = c.panel.TakeStop();
-    if (cancel) {
-        if (before.Busy()) {
-            c.scan->Cancel(runtime);
-            c.panel.Publish(c.scan->Snapshot());
-        } else {
-            c.panel.Publish({ScanPhase::Cancelled});
-        }
-        return;
-    }
-    if (before.phase == ScanPhase::CleanupPending) return;
-
     const bool manual = c.panel.Read().phase == ScanPhase::Queued;
+    if (cancel) {
+        if (before.Busy()) c.scan->Cancel(runtime);
+        else c.panel.Publish({ScanPhase::Cancelled});
+    } else if (manual && !manager) {
+        c.panel.Publish({ScanPhase::RequestFailed});
+    } else if (before.phase != ScanPhase::CleanupPending) {
+        c.scan->Tick(runtime, c.automatic.load(), manual, manager != nullptr);
+    }
+
+    // Read once after the map and scan state have been updated. A cached count
+    // displayed on intervening frames must not inflate the number of samples.
+    const auto after = c.scan->Snapshot();
+    const auto map = c.scan->ObservedMap();
     const auto now = std::chrono::steady_clock::now();
-    if (manager && now >= c.nextCount) {
-        c.targets.store(TargetCount(c, runtime, manager));
+    const bool boundary = attached || map != c.trace.map || after.phase != c.trace.phase || status != c.trace.status;
+    const bool sampled = boundary || now >= c.nextCount;
+    if (sampled) {
+        if (!manager) c.collection.Observe(runtime.Functions(), nullptr);
+        c.targets.store(manager ? TargetCount(c, runtime, manager) : -1);
         c.nextCount = now + std::chrono::milliseconds(250);
     }
-    c.scan->Tick(runtime, automatic, manual, manager != nullptr);
-    if (manual && !manager) {
-        c.panel.Publish({ScanPhase::RequestFailed});
-        return;
-    }
-    const auto after = c.scan->Snapshot();
-    if (manual || before.Busy() || after.Busy() || after.phase != before.phase || after.map != before.map)
-        c.panel.Publish(after);
+    c.trace.Observe(*c.core, c.text, status, attached, map, after, c.targets.load(),
+        c.collection.Id(), sampled, manual);
+    if (before.Busy() || after.Busy() || (manual && !cancel && manager) ||
+        after.phase != before.phase || after.map != before.map)
+        c.panel.Publish(after, c.trace.samples);
 }
 CabbirdStatusV1 CABBIRD_CALL GameWork(void* user, const CabbirdIl2CppApiV1* api) noexcept {
     auto& c = *static_cast<Context*>(user);
@@ -272,11 +279,16 @@ CabbirdStatusV1 CABBIRD_CALL GameWork(void* user, const CabbirdIl2CppApiV1* api)
         const Runtime runtime(*api);
         const bool running = c.running.load();
         if (!running) {
+            auto last = c.scan->Snapshot();
+            if (last.Busy()) last.phase = ScanPhase::Cancelled;
+            c.collection.Observe(*api, nullptr);
             const auto scanStatus = c.scan->Cleanup(runtime);
             Object* current{};
             // The captured owner can be restored even when the world getter is unavailable.
             if (c.owner && c.getManager && !runtime.Invoke(c.getManager, nullptr, nullptr, &current)) current = nullptr;
             const bool restored = Restore(c, runtime, current);
+            c.trace.Observe(*c.core, c.text, restored ? "released" : "restore-failed",
+                false, c.scan->ObservedMap(), last, -1, 0, false, false);
             if (!restored) return {CABBIRD_STATUS_V1_FAILED, 0, StringView("native marker range restore failed")};
             return scanStatus;
         }
@@ -287,9 +299,12 @@ CabbirdStatusV1 CABBIRD_CALL GameWork(void* user, const CabbirdIl2CppApiV1* api)
         }
         Object* manager{};
         const bool resolved = c.bound && runtime.Invoke(c.getManager, nullptr, nullptr, &manager);
-        const bool ok = resolved && Apply(c, runtime, manager);
+        bool attached{};
+        const bool ok = resolved && Apply(c, runtime, manager, attached);
         if (c.bound && !ok) LogApply(c);
-        UpdateScan(c, runtime, ok ? manager : nullptr);
+        const std::string_view status = !c.bound ? "unbound" : !resolved ? "lookup-failed" :
+            !ok ? "apply-failed" : !manager ? "absent" : "ready";
+        UpdateScan(c, runtime, ok ? manager : nullptr, attached, status);
         return ok ? Ok() : Status(CABBIRD_STATUS_V1_FAILED);
     } catch (...) { return Status(CABBIRD_STATUS_V1_FAILED); }
 }
@@ -297,7 +312,7 @@ CabbirdStatusV1 CABBIRD_CALL Cleanup(void* user) noexcept {
     try {
         auto& c = *static_cast<Context*>(user);
         c.running.store(false);
-        if (!c.owner && (!c.scan || c.scan->Stopped())) return Ok();
+        if (!c.owner && !c.collection.handle && (!c.scan || c.scan->Stopped())) return Ok();
         const auto status = c.il2cpp->with_runtime(c.il2cpp->user, GameWork, &c);
         if (!Succeeded(status)) {
             const auto detail = BindingFailure("cleanup", status);
@@ -371,7 +386,7 @@ void CABBIRD_CALL Draw(void* user, const CabbirdUiServiceV1*) noexcept {
         case ScanPhase::Scanning: message = c.text.Format("scan.progress", "Map {0}: {1}/{2} areas", args); break;
         case ScanPhase::Suspended: message = c.text.Text("scan.suspended", "Character loading; scan paused"); break;
         case ScanPhase::Complete:
-            message = c.text.Format("scan.complete", "Map {0}: {1}/{2} areas scanned", args);
+            message = c.text.Format("scan.complete", "Map {0}: {1}/{2} areas visited", args);
             break;
         case ScanPhase::Partial: {
             const auto unresolved = std::to_string(snapshot.unresolved);
@@ -392,6 +407,20 @@ void CABBIRD_CALL Draw(void* user, const CabbirdUiServiceV1*) noexcept {
             message = c.text.Text("scan.failed", "Map scan failed, check the log"); break;
         case ScanPhase::CleanupPending:
             message = c.text.Text("error.cleanup", "Cleanup incomplete, retry cleanup before scanning"); break;
+        }
+        if (snapshot.phase == ScanPhase::Complete || snapshot.phase == ScanPhase::Partial) {
+            message += "  ";
+            const auto& samples = snapshot.samples;
+            const auto result = samples.Result();
+            if (result == "none-observed") {
+                message += c.text.Text("scan.no-targets", "No targets observed during this scan");
+            } else if (result == "unavailable" || result == "incomplete") {
+                message += c.text.Text("scan.unconfirmed", "Target count inconclusive");
+            } else {
+                const auto peak = std::to_string(samples.peak), last = std::to_string(samples.end);
+                const std::array<std::string_view, 2> counts{peak, last};
+                message += c.text.Format("scan.observed", "Peak {0}, at finish {1}", counts);
+            }
         }
         if (!message.empty()) ui->text_wrapped(ui->user, StringView(message));
         const auto targets = c.targets.load();
@@ -518,7 +547,7 @@ CabbirdStatusV1 CABBIRD_CALL Stop(void* user, std::uint32_t) noexcept {
         c.running.store(false);
         const bool saved = c.config.Stop();
         // The host invokes Cleanup in Game before this Lifecycle callback.
-        if (c.owner || (c.scan && !c.scan->Stopped())) return Status(CABBIRD_STATUS_V1_FAILED);
+        if (c.owner || c.collection.handle || (c.scan && !c.scan->Stopped())) return Status(CABBIRD_STATUS_V1_FAILED);
         const auto status = c.lifecycle->unregister_stop_cleanup(c.lifecycle->user, c.cleanup);
         if (!Succeeded(status) && status.code != CABBIRD_STATUS_V1_NOT_FOUND) return status;
         c.cleanup = {};

@@ -32,6 +32,7 @@ struct MapScan::Impl {
     Clock::time_point nextBindAttempt{};
     std::atomic_bool packetFailed{};
     std::int32_t lastMap{}, mapId{};
+    std::int32_t observedMap{-1};
     std::int32_t autoScanMap{};
     Clock::time_point autoScanAt{};
     std::uint64_t uuid{};
@@ -526,6 +527,9 @@ struct MapScan::Impl {
         Bind(r);
         bindingError.clear();
         const auto currentMap = CurrentMap(r);
+        // A finished visit is not a result for the next map while it is loading.
+        if (!scanning && currentMap != observedMap) outcome = {};
+        observedMap = currentMap;
         if (!currentMap) {
             if (scanning) End(r, ScanPhase::MapChanged, true);
             else if (manual) outcome = {ScanPhase::RequestFailed};
@@ -629,6 +633,7 @@ void MapScan::Cancel(const Runtime& r) noexcept {
     if (impl_->scanning || impl_->outcome.phase == ScanPhase::CleanupPending)
         impl_->End(r, ScanPhase::Cancelled, true);
 }
+std::int32_t MapScan::ObservedMap() const noexcept { return impl_->observedMap; }
 ScanSnapshot MapScan::Snapshot() const noexcept {
     if (!impl_->scanning) return impl_->outcome;
     return impl_->Progress(impl_->suspended ? ScanPhase::Suspended :
