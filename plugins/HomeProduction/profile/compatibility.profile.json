@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "game": "ap",
+  "module": "GameAssembly.dll",
+  "section": "il2cpp",
+  "contract": "cabbird.home-production.v1",
+  "layout": {
+    "millGroupId": 14,
+    "cookGroupId": 9,
+    "cookShopGroupId": 24,
+    "workbenchGroupId": 1,
+    "studioGroupId": 20,
+    "goodsTabId": 1008,
+    "materialGroup1": 17,
+    "materialGroup2": 18,
+    "materialGroup3": 19,
+    "materialGroup4": 21,
+    "materialGroup5": 4,
+    "materialGroup6": 7,
+    "materialGroup7": 8,
+    "firstCurrency": 700,
+    "lastCurrency": 708
+  },
+  "symbols": []
+}

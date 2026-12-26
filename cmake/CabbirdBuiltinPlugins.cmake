@@ -104,6 +104,16 @@ cabbird_add_plugin(HomeAutomation
     SHARED_ASSET plugins/shared/assets/names.json)
 target_link_libraries(HomeAutomation PRIVATE nlohmann_json::nlohmann_json)
 target_compile_options(HomeAutomation PRIVATE /utf-8)
+
+cabbird_add_plugin(HomeProduction
+    SOURCES plugins/HomeProduction/plugin.cpp plugins/HomeProduction/native.cpp
+        plugins/HomeProduction/planner.cpp plugins/HomeProduction/ui.cpp
+    MANIFEST plugins/HomeProduction/manifest.json
+    PACKAGE_NAME HomeProduction
+    SHARED_ASSET plugins/shared/assets/names.json)
+target_link_libraries(HomeProduction PRIVATE nlohmann_json::nlohmann_json)
+target_compile_options(HomeProduction PRIVATE /utf-8)
+
 cabbird_add_plugin(ModelSwap
     SOURCES plugins/ModelSwap/plugin.cpp
     MANIFEST plugins/ModelSwap/manifest.json
