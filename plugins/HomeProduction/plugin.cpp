@@ -28,7 +28,6 @@ struct Context {
     // Render owns the editor. Game receives changes only at command boundaries.
     Settings editor;
     UiState ui;
-    bool saveFailed{};
     std::mutex mutex;
     std::shared_ptr<const View> published = std::make_shared<View>();
     Action command{Action::Refresh};
@@ -120,10 +119,8 @@ void CABBIRD_CALL Draw(void* raw, const CabbirdUiServiceV1* ui) noexcept {
         }
         if (before != c.editor) {
             const auto data = Encode(c.editor);
-            c.saveFailed = data.dump().size() > kMaxSettingsBytes || !c.config.Queue(data);
+            c.ui.saveFailed = data.dump().size() > kMaxSettingsBytes || !c.config.Queue(data);
         }
-        if (c.saveFailed)
-            ui->text(ui->user, StringView(c.text.Text("settings.error", "Could not save settings")));
         const bool edited = before.facilities != c.editor.facilities || before.autoCollect != c.editor.autoCollect;
         if (edited || action != Action::None) {
             std::scoped_lock guard(c.mutex);
@@ -155,7 +152,7 @@ CabbirdStatusV1 CABBIRD_CALL Load(const CabbirdHostApiV1* host, void** output) n
         const auto ui = Host(host).Query<CabbirdUiServiceV1>(CABBIRD_UI_SERVICE_V1_ID);
         c->runtime = Host(host).Query<CabbirdIl2CppServiceV2>(CABBIRD_IL2CPP_SERVICE_V2_ID, 2).get();
         if (!c->core || !c->core->log || !c->core->plugin_directory ||
-            !production::UiAvailable(ui.get()) || !ui->get_window_size ||
+            !production::UiAvailable(ui.get()) ||
             !c->windows || !c->windows->register_window || !c->windows->release_window ||
             !c->windows->begin || !c->windows->end ||
             !c->runtime || c->runtime->struct_size < sizeof(*c->runtime) || !c->runtime->with_runtime_v2)

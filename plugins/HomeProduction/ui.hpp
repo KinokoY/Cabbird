@@ -9,8 +9,9 @@ namespace cabbird::plugins::production {
 
 // Render-only navigation. Rules, their order and the collection preference live in Settings.
 struct UiState {
-    int tab{}, preview{}, expanded{};
-    bool adding{}, showReserves{};
+    int tab{}, preview{};
+    float catalogHeight{};
+    bool saveFailed{};
     std::array<char, 128> search{};
 };
 
