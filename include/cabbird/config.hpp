@@ -33,7 +33,7 @@ struct AnalyzerConfig {
     std::size_t max_scan_results{1024};
     std::vector<SymbolConfig> symbols;
 
-    bool telemetry_enabled{true};
+    bool telemetry_enabled{};
     std::wstring telemetry_endpoint;
     bool platform_enabled{true};
     bool platform_visible{};

@@ -521,8 +521,7 @@ SwapChainRetargetResult RetargetSwapChain(
         FAILED(target.device.As(&candidate_identity)) || current_identity != candidate_identity) {
         return SwapChainRetargetResult::Rebuild;
     }
-    // The window and device still own all UI resources. Rebind only the target
-    // so accepting/reading the notice survives an ordinary chain replacement.
+    // The window and device still own all UI resources. Rebind only the target.
     target.render_target.Reset();
     ReleaseD3D11RenderTarget(state);
     retired_source = RetireSwapChain(state);
@@ -530,7 +529,7 @@ SwapChainRetargetResult RetargetSwapChain(
     state.render_target_format = target.description.BufferDesc.Format;
     state.selected_area = target.area;
     // The completed draw data still owns this UI generation. Replay checks the
-    // new buffer dimensions and keeps the notice visible while plugins are busy.
+    // new buffer dimensions before drawing it again.
     return SwapChainRetargetResult::Retargeted;
 }
 
@@ -946,9 +945,7 @@ void RenderEmbedded(IDXGISwapChain* swap_chain, UINT flags) {
                 phase_completed - phase_started);
             phase_started = phase_completed;
         }
-        if (!cabbird::HostUiPluginDrawSuppressed()) {
-            state->plugins->Draw(ImGui::GetCurrentContext(), cabbird::HostUiAllHidden());
-        }
+        state->plugins->Draw(ImGui::GetCurrentContext(), cabbird::HostUiAllHidden());
         if (sampled) {
             const auto phase_completed = std::chrono::steady_clock::now();
             state->performance.Record(

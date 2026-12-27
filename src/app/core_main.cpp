@@ -364,10 +364,7 @@ DWORD PrepareRepository(
     options.plugin_directory = context->config.plugin_directory;
     options.game = context->config.game_id;
     options.api_major = CABBIRD_PLUGIN_API_V1_MAJOR;
-    if (context->settings != nullptr) {
-        const auto settings = context->settings->Snapshot();
-        if (settings.ready) options.automatic_refresh = settings.values.updates_automatic_check;
-    }
+    options.automatic_refresh = false;
     auto repository = std::make_shared<cabbird::RepositoryCoordinator>(std::move(options));
     const bool started = repository->Start();
     const auto snapshot = repository->Snapshot();
@@ -998,23 +995,6 @@ DWORD RunPlatform(const std::shared_ptr<CoreContext>& context, std::stop_token s
                 ? cabbird::RepositoryCoordinatorSnapshot{}
                 : repository->Snapshot();
         };
-    diagnostics.repository_refresh =
-        [weak = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)] {
-            const auto repository = weak.lock();
-            return repository == nullptr
-                ? cabbird::RepositoryOperationSubmission{
-                      false, 0, "repository coordinator is unavailable"}
-                : repository->Refresh();
-        };
-    diagnostics.repository_install =
-        [weak = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)](
-            std::string_view plugin_id, std::string_view version) {
-            const auto repository = weak.lock();
-            return repository == nullptr
-                ? cabbird::RepositoryOperationSubmission{
-                      false, 0, "repository coordinator is unavailable"}
-                : repository->InstallPlugin(plugin_id, version);
-        };
     diagnostics.repository_uninstall =
         [weak = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)](
             std::string_view plugin_id) {
@@ -1023,21 +1003,6 @@ DWORD RunPlatform(const std::shared_ptr<CoreContext>& context, std::stop_token s
                 ? cabbird::RepositoryOperationSubmission{
                       false, 0, "repository coordinator is unavailable"}
                 : repository->UninstallPlugin(plugin_id);
-        };
-    diagnostics.repository_config =
-        [weak = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)] {
-            const auto repository = weak.lock();
-            return repository == nullptr ? cabbird::PluginRepositoryConfig{}
-                                         : repository->Configuration();
-        };
-    diagnostics.repository_configure =
-        [weak = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)](
-            const cabbird::PluginRepositoryConfig& config) {
-            const auto repository = weak.lock();
-            return repository == nullptr
-                ? cabbird::RepositoryOperationSubmission{
-                      false, 0, "repository coordinator is unavailable"}
-                : repository->Configure(config);
         };
     diagnostics.settings_snapshot =
         [weak = std::weak_ptr<cabbird::PlatformSettingsStore>(context->settings)] {
@@ -1048,8 +1013,7 @@ DWORD RunPlatform(const std::shared_ptr<CoreContext>& context, std::stop_token s
         };
     diagnostics.settings_apply =
         [weak = std::weak_ptr<cabbird::PlatformSettingsStore>(context->settings),
-         logger = std::weak_ptr<cabbird::StructuredLogger>(context->logger),
-         repository = std::weak_ptr<cabbird::RepositoryCoordinator>(context->repository)](
+         logger = std::weak_ptr<cabbird::StructuredLogger>(context->logger)](
             const cabbird::PlatformSettingsApplyRequest& request) {
             const auto settings = weak.lock();
             if (settings == nullptr) return cabbird::PlatformSettingsApplyResult{};
@@ -1061,9 +1025,6 @@ DWORD RunPlatform(const std::shared_ptr<CoreContext>& context, std::stop_token s
                         result.snapshot.values.diagnostics_log_level),
                     result.snapshot.values.diagnostics_ring_capacity));
             }
-            if (const auto active_repository = repository.lock()) {
-                static_cast<void>(active_repository->Refresh());
-            }
             return result;
         };
     diagnostics.settings_record_route =
@@ -1071,12 +1032,6 @@ DWORD RunPlatform(const std::shared_ptr<CoreContext>& context, std::stop_token s
             const std::string_view route) {
             const auto settings = weak.lock();
             return settings != nullptr && settings->RecordLastRoute(route);
-        };
-    diagnostics.settings_record_notice_scroll =
-        [weak = std::weak_ptr<cabbird::PlatformSettingsStore>(context->settings)](
-            const std::uint32_t version) {
-            const auto settings = weak.lock();
-            return settings != nullptr && settings->RecordNoticeScrollCompletion(version);
         };
     diagnostics.lifecycle_invoke = [context](std::function<void()> operation) -> std::uint32_t {
         const auto session = context->session.lock();

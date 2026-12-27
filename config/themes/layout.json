@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1180, "height": 700 },
+  "surfaceOpacity": 0.75,
+  "background": {
+    "path": "assets/images/lite-overlay.jpg",
+    "mode": "crop",
+    "opacity": 1
+  }
+}

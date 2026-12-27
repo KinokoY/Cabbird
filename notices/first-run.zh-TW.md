@@ -1,6 +1,6 @@
 # 使用須知
 
-每次啟動 Cabbird 均需閱讀並同意以下說明，確認後才能使用外掛功能
+使用 [Cabbird 輕量版](https://github.com/KinokoY/Cabbird/tree/lite) 前，請先瞭解以下風險與隱私設定
 
 ## 免費聲明
 
@@ -18,7 +18,7 @@
 >
 > **請充分了解並自願承擔使用本工具可能帶來的風險**
 
-## 官方管道
+## 上游專案
 
 - 官網：[https://cabbird.com](https://cabbird.com)
 - 社群：[https://discord.gg/tfeh8QQ9Vy](https://discord.gg/tfeh8QQ9Vy)
@@ -26,7 +26,7 @@
 
 ## 資料與隱私
 
-Cabbird 預設啟用基礎使用統計，僅匿名統計軟體每日活躍人數、各外掛每日使用人數及中英文使用者分布，不上傳任何記錄檔案
+輕量版預設關閉使用統計，分享記錄檔前請先移除敏感資訊
 
 ## 遇到問題
 

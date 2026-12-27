@@ -43,6 +43,7 @@ function(cabbird_add_plugin target)
         PDB_OUTPUT_DIRECTORY "$<1:${CABBIRD_OUTPUT_DIRECTORY}>"
         CABBIRD_PACKAGE_NAME "${CABBIRD_PACKAGE_NAME}"
         CABBIRD_PACKAGE_DIRECTORY "${CABBIRD_OUTPUT_DIRECTORY}"
+        CABBIRD_PACKAGE_SHARED_ASSET "${CABBIRD_SHARED_ASSET}"
         CABBIRD_PACKAGE_MANIFEST "${CABBIRD_MANIFEST}")
     if(MSVC)
         # Plugins are manually mapped in-process like Cabbird.Core: disable

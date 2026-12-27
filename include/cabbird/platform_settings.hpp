@@ -17,17 +17,11 @@ inline constexpr std::uint32_t kPlatformNoticeVersion = 1;
 inline constexpr std::uint32_t kPlatformInterfaceScaleMinimumPercent = 100;
 inline constexpr std::uint32_t kPlatformInterfaceScaleMaximumPercent = 200;
 inline constexpr std::uint32_t kPlatformInterfaceScaleStepPercent = 5;
-inline constexpr std::uint32_t kPlatformInterfaceScaleDefaultPercent = 125;
+inline constexpr std::uint32_t kPlatformInterfaceScaleDefaultPercent = 150;
 
 enum class PlatformInputCapturePolicy : std::uint8_t {
     Automatic,
     MenuOpen,
-};
-
-enum class PlatformUpdateChannel : std::uint8_t {
-    Stable,
-    Preview,
-    Nightly,
 };
 
 enum class PlatformMinimumLogLevel : std::uint8_t {
@@ -40,7 +34,7 @@ enum class PlatformMinimumLogLevel : std::uint8_t {
 
 struct PlatformSettingsValues final {
     LanguagePreference interface_language{LanguagePreference::Auto};
-    CabbirdUiPalette interface_palette{CabbirdUiPalette::Naiwa};
+    CabbirdUiPalette interface_palette{CabbirdUiPalette::Paper};
     CabbirdUiCustomColors interface_custom_colors;
     std::uint32_t interface_scale_percent{kPlatformInterfaceScaleDefaultPercent};
     std::uint32_t interface_opacity_percent{100};
@@ -52,9 +46,6 @@ struct PlatformSettingsValues final {
     std::uint32_t input_hide_all_toggle{0x2e};
     PlatformInputCapturePolicy input_capture_policy{PlatformInputCapturePolicy::Automatic};
     bool input_gamepad_navigation{true};
-    PlatformUpdateChannel updates_channel{PlatformUpdateChannel::Stable};
-    bool updates_automatic_check{true};
-    bool updates_include_disabled{true};
     PlatformMinimumLogLevel diagnostics_log_level{PlatformMinimumLogLevel::Info};
     std::uint32_t diagnostics_ring_capacity{10000};
     bool advanced_developer_mode{};
@@ -104,8 +95,6 @@ struct PlatformSettingsApplyResult final {
     const PlatformSettingsValues& values);
 [[nodiscard]] std::string_view PlatformInputCapturePolicyName(
     PlatformInputCapturePolicy value) noexcept;
-[[nodiscard]] std::string_view PlatformUpdateChannelName(
-    PlatformUpdateChannel value) noexcept;
 [[nodiscard]] std::string_view PlatformMinimumLogLevelName(
     PlatformMinimumLogLevel value) noexcept;
 

@@ -1,36 +1,32 @@
-# 配置参考
+# 轻量版配置参考
 
-Cabbird 的主要配置都在包自己的目录里，**不写注册表**。
+各版本请使用独立的运行目录。下表中的路径以 `CabbirdLauncher.exe` 所在目录为起点。
 
-| 文件 | 谁读它 | 说明 |
-|---|---|---|
-| `CabbirdLauncher.json` | 启动器 | 游戏路径、直接启动游戏、独立主题、语言、背景与帧率；默认使用奶蛙（Naiwa） |
-| [`config/cabbird.ini`](../../config/cabbird.ini) | 宿主（`AnalyzerConfig::Load`）与启动器 | 平台、性能、Profile 目录 |
-| [`assets/cabbird_overlay.ini`](../../assets/cabbird_overlay.ini) | 宿主运行时 | 钩子/覆盖层/日志开关 |
-| `Cabbird\config\plugin-enablement.json` | `PluginManager` | 每个插件的启用状态，**热加载** |
-| [`config/plugin-repositories.json`](../../config/plugin-repositories.json) | 插件仓储子系统 | 第三方插件源 |
-| [CN](../../profiles/cn/unity-build-profiles.json) / [Global](../../profiles/global/unity-build-profiles.json) / [Japan](../../profiles/jp/unity-build-profiles.json) | Unity 适配层 | 目标 build 的符号/方法描述 |
+| 文件 | 用途 |
+|---|---|
+| `CabbirdLauncher.json` | 游戏路径、启动方式、语言、启动器背景偏好与交互帧率 |
+| `Cabbird/config/platform-settings.json` | 两端共用的配色方案和自定义颜色，以及游戏内界面、输入和诊断设置 |
+| [`Cabbird/cabbird.ini`](../../config/cabbird.ini) | 平台、快捷键、使用统计和性能设置 |
+| `Cabbird/config/plugin-enablement.json` | 各插件的启用状态 |
+| [`Cabbird/plugin-repositories.json`](../../config/plugin-repositories.json) | 插件源默认关闭，列表为空 |
+| [CN](../../profiles/cn/unity-build-profiles.json) / [Global](../../profiles/global/unity-build-profiles.json) / [Japan](../../profiles/jp/unity-build-profiles.json) | 各客户端的 Unity 兼容资料 |
 
-启动器的设置与游戏内界面分别保存，默认均为奶蛙（Naiwa）。配色包括奶蛙、苔藓、极光、余烬、纸张、CabbirdHub 及自定义五色，
-支持背景图片及居中/裁剪/拉伸、
-独立语言、交互帧率和主窗口快捷键。帧率可选 15、30、60、120、240 FPS，默认 120；
-静止时每秒检查八次界面变化，最小化时暂停绘制。
+### 配色与背景
 
-启动页的 **直接启动游戏** 默认开启，保存为 `CabbirdLauncher.json` 的 `skipOfficialLauncher`；
-开启时向游戏传入 `-start=azurpromilia_launcher`，关闭时通过官方启动器启动游戏，旧配置缺少此项时默认开启。
+启动器的 **设置 → 外观** 和游戏内的 **设置 → 界面** 提供 **浅色**（默认）、**深色** 和 **自定义**。配色方案及五项自定义颜色只保存在 `Cabbird/config/platform-settings.json`，在任一端保存后，另一端下次打开时生效。
 
-旧版启动器配置（schema 1 / 2）和游戏内界面配置（schema 1）首次加载时会切换为奶蛙，
-并分别保存为 schema 3 和 schema 2；其余设置保留，之后手动选择的配色会照常保存。
+两端独立设置背景图和可见度。切换配色时保留各自的背景。
 
-主题布局位于运行目录的 `config/themes/`：游戏内优先读取 `<配色>.json`，再回退到 `layout.json`；
-启动器优先读取 `<配色>.launcher.json`，再使用同一回退规则。布局支持背景和贴纸，图片相对运行目录解析。
-随包提供奶蛙的完整配色、背景图、两张贴纸及游戏内和启动器各自的布局（`naiwa.json` / `naiwa.launcher.json`），
-布局仅在目标文件不存在时安装，更新不会覆盖用户编辑过的布局。
-启动器沿用 Anomaly 的顶部透明区和贴纸溢出绘制，画布上方额外预留 69.3 像素（随 DPI 缩放）。
-所有配色按同一主体画布居中，切换配色不移动窗口；更新弹窗也在主体画布中居中。
-背景可见度控制壁纸上方的底色，文字和控件保持清晰；窗口不透明度则控制整个游戏内界面。
-管理界面没有背景图片时使用不透明底板。独立插件窗口的标题与正文共享同一玻璃表面；
-开启降低透明效果或材质不可用时，整窗使用实色回退。
+| 界面 | 默认布局 | 内置背景 | 默认可见度 |
+|---|---|---|---|
+| 启动器 | [`Cabbird/config/themes/layout.launcher.json`](../../config/themes/layout.launcher.json) | 雪跡梅香 | 75% |
+| 游戏内 | [`Cabbird/config/themes/layout.json`](../../config/themes/layout.json) | 旅途风花（长裙版） | 25% |
+
+背景可见度控制壁纸的显示强度，窗口不透明度作用于整个游戏内界面。游戏内默认缩放 150%，窗口不透明度 100%。
+
+### 启动方式
+
+**直接启动游戏** 默认开启，对应 `CabbirdLauncher.json` 中的 `skipOfficialLauncher`。关闭后请指定官方启动器目录。启动器的交互帧率默认 120 FPS，可选 15、30、60、120 或 240 FPS。
 
 ## 1. `cabbird.ini`
 
@@ -41,12 +37,16 @@ Cabbird 的主要配置都在包自己的目录里，**不写注册表**。
 PipePrefix=Cabbird
 MaxScanResults=1024
 
+[Telemetry]
+Enabled=0
+
 [Platform]
 Enabled=1
 Visible=0
 Embedded=1
 AttachToProcessWindow=1
 ToggleKey=45
+HideAllKey=46
 Language=auto
 PluginDirectory=plugins
 
@@ -65,7 +65,8 @@ Game=ap
 |---|---|
 | `[Analyzer] PipePrefix` | 诊断命名管道前缀；`cabbird-cli` 连的是 `\\.\pipe\LOCAL\<前缀>-<pid>` |
 | `[Analyzer] MaxScanResults` | 内存扫描结果上限 |
-| `[Platform] Enabled` / `Visible` | 平台是否启用 / 界面是否默认可见 |
+| `[Telemetry] Enabled` | 使用统计，默认 `0`（关闭） |
+| `[Platform] Enabled` / `Visible` | 平台是否启用 / 主窗口是否默认展开 |
 | `[Platform] Embedded` | 使用嵌入渲染（游戏内覆盖层）；日服客户端会忽略该键并改用独立覆盖窗口 |
 | `[Platform] AttachToProcessWindow` | 把界面挂到目标进程窗口 |
 | `[Platform] ToggleKey` | 主窗口快捷键，**Win32 虚拟键码**；`45` = `VK_INSERT` |
@@ -83,7 +84,6 @@ Game=ap
 `Cabbird\cabbird.ini`，与实际加载的 Core 使用同一份配置。切换启动器语言时，也会将
 `[Platform] Language` 写入这份配置，在下次加载 Core 时生效；切换客户端或游戏目录不改变配置位置。
 `Delete` 是隐藏或恢复全部 UI 的独立快捷键；主窗口快捷键只控制主面板。
-每次启动的使用须知必须重新同意，确认前这两个快捷键都不能隐藏它；配置文件不能跳过须知。
 
 ## 2. `cabbird_overlay.ini`
 
@@ -103,8 +103,7 @@ Game=ap
 | `[manual_map] il2cpp_dump*` | 0 | 类型系统 dump 的各开关 |
 
 > [!WARNING]
-> `[manual_map] il2cpp_dump*` 这些键目前不会被读取：dump 由 `UnityDump` 插件通过
-> `cabbird.unity.dump` 驱动。要开 dump 请在插件窗口里开。
+> 轻量版未打包 `UnityDump`，`[manual_map] il2cpp_dump*` 不生效。
 
 ## 3. `plugin-enablement.json`
 
@@ -115,26 +114,7 @@ Game=ap
 
 ## 4. `plugin-repositories.json`
 
-```json
-{
-  "schemaVersion": 1,
-  "enabled": true,
-  "allowInsecureSources": false,
-  "repositories": [
-    {
-      "url": "https://raw.githubusercontent.com/CabbirdAP/Cabbird/main/pluginmaster.json",
-      "enabled": true
-    }
-  ]
-}
-```
-
-新安装默认启用并预置 Cabbird 插件源，目录由主仓库的 [`pluginmaster.json`](../../pluginmaster.json) 维护。
-预置目录提供已发布的插件模板示例；启用源不会自动安装或启用插件。
-在 **插件 → 第三方插件** 中管理源，地址必须是返回 JSON 数组的 **HTTPS 直链**，不能填写 GitHub 仓库首页。
-
-升级保留已有的 `Cabbird\plugin-repositories.json`，不会覆盖用户的总开关或源列表。
-旧安装若仍为空，请手动启用第三方插件，添加上述 `raw.githubusercontent.com` 地址并刷新目录。
+轻量版的插件源默认关闭，没有预置源。**插件** 页仅管理已安装的插件，启动器和游戏内界面都不提供更新入口，也不会自动检查更新。
 
 ## 5. `unity-build-profiles.json`
 
@@ -187,11 +167,7 @@ Profile 没有绑定成功时，依赖它的 Unity 服务会按 `UNAVAILABLE` �
 ## 6. 语言与文案
 
 宿主文案在 `locales/host/{en-US,zh-CN,zh-TW}.json`，插件跟随宿主语言，文案在各自目录的 `locales/`（例如
-`plugins/DamageReplay/locales/zh-CN.json`）。宿主在 `<包>/locales/<locale>.json` 找不到时
-**静默回退英文**——所以手工拷漏一个目录会得到「看起来完整其实不是」的包。
+`plugins/HomeProduction/locales/zh-CN.json`）。找不到对应语言的文案时回退到英文。
 
-管理界面采用底部导航、圆角卡片和 DX11 Liquid Glass；材质不可用时使用同尺寸的实色回退。
-设置里可改的界面项还包括：配色方案（`苔藓` / `极光` / `余烬` / `纸张` / `CabbirdHub` / `自定义`）、
-界面缩放（100–200，步长 5）、窗口不透明度（10–100，步长 5）、减少动效、降低透明效果、记住上次页面、
-手柄导航、最低日志级别、缓冲日志记录数（1000–100000，步长 1000）、开发者模式、
-详细性能诊断。校验规则见 `locales/host/zh-CN.json` 的 `settings.validation.*`。
+在 **设置 → 界面** 可调整缩放（100% 至 200%）和窗口不透明度（10% 至 100%），每次调整 5 个百分点。
+也可以开启减少动效、降低透明效果或记住上次页面。

@@ -3,7 +3,6 @@
 #include "cabbird/obfuscated_literal.hpp"
 #include "cabbird/unitymem_compat.hpp"
 #include "cabbird/platform_host.hpp"
-#include "cabbird/platform_notice.hpp"
 
 #include "cabbird/host_ui_service.hpp"
 #include "cabbird/adapter_service_registry.hpp"
@@ -619,7 +618,6 @@ enum class ShellGlyph : std::size_t {
 constexpr std::string_view kPlatformUiWindowOwner = "cabbird.host.platform-ui";
 constexpr std::string_view kPlatformUiWindowId = "management-shell";
 constexpr std::uint64_t kPlatformUiWindowGeneration = 1;
-const std::string kCabbirdHubPaletteLabel{CABBIRD_TEXT("CabbirdHub")};
 constexpr float kPlatformHeaderHeight = 52.0f;
 constexpr float kPlatformHeaderLogoSize = 30.0f;
 constexpr float kPlatformHeaderActionColumnWidth = 110.0f;
@@ -872,13 +870,6 @@ public:
                 cabbird::ParseHostCatalog(cabbird::Locale::EnUs).translator;
         }
         cabbird::SetHostUiDeveloperMode(false);
-        // Decode the compiled-in startup notice once, off the render thread.
-        if (auto document = cabbird::LoadEmbeddedNoticeDocument(
-                cabbird::LocaleName(diagnostics_.translator->locale()),
-                cabbird::kPlatformNoticeVersion)) {
-            notice_document_ = std::make_shared<const cabbird::NoticeDocument>(
-                std::move(*document));
-        }
 
         // Keep route, tab and selection outside the renderer-owned ImGui
         // context so a device rebuild does not reset the management surface.
@@ -1159,16 +1150,6 @@ public:
         std::scoped_lock operation_lock(operation_mutex_);
         RecordPerformance(
             PlatformUiPerformanceStage::OperationLockWait, phase_started);
-        // Set before the early returns: it must answer while the shell is closed.
-        const bool notice_pending = NoticeGateClosed();
-        cabbird::SetHostUiPluginDrawSuppressed(notice_pending);
-        // Every session must accept the notice before the shell can be hidden.
-        if (notice_pending && !notice_revealed_) {
-            notice_revealed_ = true;
-            static_cast<void>(plugins_.UiResources().OpenWindow(
-                management_window_scope_, management_window_));
-            cabbird::SetHostUiMenusCollapsed(false);
-        }
 
         phase_started = measure ? std::chrono::steady_clock::now()
                                 : std::chrono::steady_clock::time_point{};
@@ -1180,9 +1161,8 @@ public:
             return;
         }
         settings_hotkey_capture_drawn_ = false;
-        const bool shell_collapsed_now = !notice_pending && ManagementShellCollapsed();
-        const bool expanding_shell =
-            !notice_pending && management_shell_was_collapsed_ && !shell_collapsed_now;
+        const bool shell_collapsed_now = ManagementShellCollapsed();
+        const bool expanding_shell = management_shell_was_collapsed_ && !shell_collapsed_now;
         RefreshSnapshot(measure, shell_collapsed_now, expanding_shell);
         ApplySettingsPreview();
         phase_started = measure ? std::chrono::steady_clock::now()
@@ -1251,10 +1231,7 @@ public:
         ImGui::SetNextWindowPos(
             ImVec2(shell_margin, shell_margin),
             fill_viewport ? ImGuiCond_Always : ImGuiCond_FirstUseEver);
-        if (notice_pending) {
-            ui->set_next_window_size_constraints(ui->user, 1.0f, 1.0f, 1.0f, 1.0f);
-            ui->set_next_window_size(ui->user, 1.0f, 1.0f, ImGuiCond_Always);
-        } else if (globally_collapsed) {
+        if (globally_collapsed) {
             ui->set_next_window_size_constraints(
                 ui->user, shell_width, shell_height, shell_width, shell_height);
             ui->set_next_window_size(
@@ -1280,7 +1257,7 @@ public:
         const std::string title = window->title + "###" + window->stable_id;
         // Keep the native host title bar only. The shell owns its outer border,
         // its 4px layout grid, and every internal fixed-height band.
-        const float interface_alpha = !notice_pending && settings_draft_
+        const float interface_alpha = settings_draft_
             ? static_cast<float>(settings_draft_->interface_opacity_percent) / 100.0f
             : 1.0f;
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, interface_alpha);
@@ -1295,45 +1272,40 @@ public:
         if (visible) {
             const ImVec2 management_window_origin = ImGui::GetWindowPos();
             const ImVec2 management_window_size = ImGui::GetWindowSize();
-            if (!notice_pending) {
-                // The canvas belongs to the host, not the game's backbuffer. The
-                // local glass controls may refract this surface, but never reveal
-                // raw gameplay underneath an otherwise opaque management window.
-                ImGui::GetWindowDrawList()->AddRectFilled(management_window_origin,
-                    Offset(management_window_origin, management_window_size.x, management_window_size.y),
-                    ImGui::GetColorU32(ThemeColor(cabbird::CabbirdUiSurfaceColor())),
-                    ImGui::GetStyle().WindowRounding);
-                DrawThemeImages(management_window_origin, management_window_size, false);
-                if (!ManagementShellCollapsed()) DrawThemeImages(management_window_origin, management_window_size, true);
-                management_shell_locked_ = cabbird::HostUiCurrentWindowLocked();
-                UpdateLayout();
-                HandleShellShortcuts();
-                const bool shell_was_collapsed = ManagementShellCollapsed();
-                cabbird::glass::CaptureBackdrop(ImGui::GetWindowDrawList());
-                RecordPerformance(PlatformUiPerformanceStage::FrameSetup, phase_started);
-                phase_started = measure ? std::chrono::steady_clock::now()
-                                        : std::chrono::steady_clock::time_point{};
-                DrawManagementShell();
-                RecordPerformance(PlatformUiPerformanceStage::ManagementShell, phase_started);
-                phase_started = measure ? std::chrono::steady_clock::now()
-                                        : std::chrono::steady_clock::time_point{};
-                if (!shell_was_collapsed && !ManagementShellCollapsed()) {
-                    DrawConfirmationPopup();
-                    DrawRepositoryUninstallPopup();
-                    DrawOperationDetailsPopup();
-                    DrawMemoryConfirmationPopup();
-                    DrawSettingsLeavePopup();
-                }
-                DrawStatusToast(management_window_origin, management_window_size);
-                RecordPerformance(PlatformUiPerformanceStage::Popups, phase_started);
-                phase_started = measure ? std::chrono::steady_clock::now()
-                                        : std::chrono::steady_clock::time_point{};
+            // The canvas belongs to the host, not the game's backbuffer. The
+            // local glass controls may refract this surface, but never reveal
+            // raw gameplay underneath an otherwise opaque management window.
+            ImGui::GetWindowDrawList()->AddRectFilled(management_window_origin,
+                Offset(management_window_origin, management_window_size.x, management_window_size.y),
+                ImGui::GetColorU32(ThemeColor(cabbird::CabbirdUiSurfaceColor())),
+                ImGui::GetStyle().WindowRounding);
+            DrawThemeImages(management_window_origin, management_window_size, false);
+            if (!ManagementShellCollapsed()) DrawThemeImages(management_window_origin, management_window_size, true);
+            management_shell_locked_ = cabbird::HostUiCurrentWindowLocked();
+            UpdateLayout();
+            HandleShellShortcuts();
+            const bool shell_was_collapsed = ManagementShellCollapsed();
+            cabbird::glass::CaptureBackdrop(ImGui::GetWindowDrawList());
+            RecordPerformance(PlatformUiPerformanceStage::FrameSetup, phase_started);
+            phase_started = measure ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
+            DrawManagementShell();
+            RecordPerformance(PlatformUiPerformanceStage::ManagementShell, phase_started);
+            phase_started = measure ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
+            if (!shell_was_collapsed && !ManagementShellCollapsed()) {
+                DrawConfirmationPopup();
+                DrawRepositoryUninstallPopup();
+                DrawOperationDetailsPopup();
+                DrawMemoryConfirmationPopup();
+                DrawSettingsLeavePopup();
             }
+            DrawStatusToast(management_window_origin, management_window_size);
+            RecordPerformance(PlatformUiPerformanceStage::Popups, phase_started);
+            phase_started = measure ? std::chrono::steady_clock::now()
+                                    : std::chrono::steady_clock::time_point{};
         }
-        // The notice owns a modal window; it must still be submitted when the
-        // shell's placeholder is clipped or skips its contents.
-        DrawFirstRunNoticePopup(notice_pending);
-        if (!notice_pending && !shell_collapsed && !ManagementShellCollapsed()) {
+        if (!shell_collapsed && !ManagementShellCollapsed()) {
             float width{};
             float height{};
             ui->get_window_size(ui->user, &width, &height);
@@ -1355,7 +1327,7 @@ public:
                     management_shell_expanded_size_.x, management_shell_expanded_size_.y));
             }
         }
-        if (!notice_pending && !globally_collapsed) management_shell_apply_initial_size_ = false;
+        if (!globally_collapsed) management_shell_apply_initial_size_ = false;
         management_shell_was_collapsed_ = shell_collapsed;
         management_shell_ui_scale_ = ui_scale;
         ui->end_window(ui->user);
@@ -1623,7 +1595,6 @@ private:
     }
 
     using Route = cabbird::PlatformUiRoute;
-    using Tab = cabbird::PlatformUiPluginTab;
     using Filter = cabbird::PlatformUiPluginFilter;
     using Sort = cabbird::PlatformUiPluginSort;
     using DiagnosticTab = cabbird::PlatformUiDiagnosticsTab;
@@ -1660,32 +1631,14 @@ private:
     enum class SettingsSection : std::uint8_t {
         Interface,
         Input,
-        Updates,
         Diagnostics,
         Advanced,
         About,
     };
 
-    // One editable row in the third-party plugin source editor. The URL lives
-    // in a fixed buffer because the host does not vendor imgui_stdlib.
-    struct RepositoryChannelRow {
-        std::array<char, 1024> url{};
-        bool enabled{true};
-    };
-
     struct SettingsApplyMailbox final {
         std::mutex mutex;
         std::optional<cabbird::PlatformSettingsApplyResult> result;
-    };
-
-    struct RepositoryConfigureResult final {
-        cabbird::PluginRepositoryConfig config;
-        cabbird::RepositoryOperationSubmission submission;
-    };
-
-    struct RepositoryConfigureMailbox final {
-        std::mutex mutex;
-        std::optional<RepositoryConfigureResult> result;
     };
 
     struct QueuedIntent final {
@@ -1776,16 +1729,6 @@ private:
             return Text(cabbird::MessageId::ShellRouteUnityCompatibility);
         case Route::Diagnostics: return Text(cabbird::MessageId::ShellRouteDiagnostics);
         case Route::Settings: return Text(cabbird::MessageId::ShellRouteSettings);
-        }
-        return Text(cabbird::MessageId::CommonUnknown);
-    }
-
-    const char* PluginTabLabel(Tab tab) const noexcept {
-        switch (tab) {
-        case Tab::Installed: return Text(cabbird::MessageId::PluginsTabInstalled);
-        case Tab::Available: return Text(cabbird::MessageId::PluginsTabAvailable);
-        case Tab::Updates: return Text(cabbird::MessageId::PluginsTabUpdates);
-        case Tab::ThirdParty: return Text(cabbird::MessageId::PluginsTabThirdParty);
         }
         return Text(cabbird::MessageId::CommonUnknown);
     }
@@ -2070,7 +2013,8 @@ private:
         const bool shell_collapsed = false,
         const bool force_refresh = false) {
         if (shell_collapsed && !force_refresh && model_.PendingOperations().empty()) {
-            if (settings_save_pending_ || repo_editor_save_pending_) {
+            // A collapsed first frame still needs the saved scale and input policy.
+            if (!settings_draft_ || settings_save_pending_) {
                 RefreshSettingsState();
             }
             return;
@@ -2082,14 +2026,6 @@ private:
         next_snapshot_refresh_ = now + std::chrono::milliseconds(100);
         const auto refresh_started = measure ? std::chrono::steady_clock::now()
                                              : std::chrono::steady_clock::time_point{};
-        // The notice only needs persisted UI settings. Polling the hidden shell's
-        // plugin, repository and Unity diagnostics can wait on backend locks in Present.
-        if (NoticeGateClosed()) {
-            RefreshSettingsState();
-            RecordPerformance(PlatformUiPerformanceStage::SettingsRefresh, refresh_started);
-            RecordPerformance(PlatformUiPerformanceStage::RefreshTotal, refresh_started);
-            return;
-        }
         auto phase_started = refresh_started;
         const auto catalog = CatalogSnapshot();
         contact_ = catalog ? catalog->contact : std::nullopt;
@@ -2218,30 +2154,6 @@ private:
             }
         }
 
-        if (repository_configure_mailbox_ != nullptr) {
-            std::optional<RepositoryConfigureResult> result;
-            {
-                std::scoped_lock lock(repository_configure_mailbox_->mutex);
-                result.swap(repository_configure_mailbox_->result);
-            }
-            if (result) {
-                repo_editor_save_pending_ = false;
-                if (result->submission.accepted) {
-                    LoadRepositoryEditor(result->config);
-                    repo_editor_status_ = Text(cabbird::MessageId::SettingsRepositoriesApplied);
-                    repo_editor_status_failure_ = false;
-                    status_ = repo_editor_status_;
-                    status_failure_ = false;
-                } else {
-                    const std::array<std::string_view, 1> arguments{
-                        result->submission.message};
-                    repo_editor_status_ = Format(
-                        cabbird::MessageId::SettingsRepositoriesApplyFailed, arguments);
-                    repo_editor_status_failure_ = true;
-                }
-            }
-        }
-
         if (!diagnostics_.settings_snapshot) return;
         const cabbird::PlatformSettingsSnapshot published = diagnostics_.settings_snapshot();
         const bool was_ready = settings_snapshot_.ready;
@@ -2260,11 +2172,6 @@ private:
                 model_.State().route == Route::Plugins) {
                 model_.State().route = RouteFromKey(published.last_route);
             }
-        }
-        if (!notice_scrolled_to_bottom_ && published.ready &&
-            published.values.interface_notice_scrolled_version >=
-                cabbird::kPlatformNoticeVersion) {
-            notice_scrolled_to_bottom_ = true;
         }
     }
 
@@ -2360,46 +2267,6 @@ private:
             return Text(cabbird::MessageId::CommonUnknown);
         }
         return Text(cabbird::MessageId::CommonUnknown);
-    }
-
-    [[nodiscard]] const char* DisplayRepositoryState(
-        const cabbird::RepositoryCoordinatorState state) const noexcept {
-        switch (state) {
-        case cabbird::RepositoryCoordinatorState::Disabled:
-            return Text(cabbird::MessageId::RepositoryStateDisabled);
-        case cabbird::RepositoryCoordinatorState::Refreshing:
-            return Text(cabbird::MessageId::RepositoryStateRefreshing);
-        case cabbird::RepositoryCoordinatorState::Ready:
-            return Text(cabbird::MessageId::RepositoryStateReady);
-        case cabbird::RepositoryCoordinatorState::Degraded:
-            return Text(cabbird::MessageId::RepositoryStateDegraded);
-        case cabbird::RepositoryCoordinatorState::Unavailable:
-            return Text(cabbird::MessageId::RepositoryStateUnavailable);
-        case cabbird::RepositoryCoordinatorState::Stopped:
-            return Text(cabbird::MessageId::RepositoryStateStopped);
-        }
-        return Text(cabbird::MessageId::RepositoryStateUnavailable);
-    }
-
-    [[nodiscard]] const char* DisplayRepositoryOperationState(
-        const cabbird::RepositoryOperationState state) const noexcept {
-        switch (state) {
-        case cabbird::RepositoryOperationState::Queued:
-            return Text(cabbird::MessageId::RepositoryOperationQueued);
-        case cabbird::RepositoryOperationState::Downloading:
-            return Text(cabbird::MessageId::RepositoryOperationDownloading);
-        case cabbird::RepositoryOperationState::Installing:
-            return Text(cabbird::MessageId::RepositoryOperationInstalling);
-        case cabbird::RepositoryOperationState::Uninstalling:
-            return Text(cabbird::MessageId::RepositoryOperationUninstalling);
-        case cabbird::RepositoryOperationState::Succeeded:
-            return Text(cabbird::MessageId::RepositoryOperationSucceeded);
-        case cabbird::RepositoryOperationState::Failed:
-            return Text(cabbird::MessageId::RepositoryOperationFailed);
-        case cabbird::RepositoryOperationState::Cancelled:
-            return Text(cabbird::MessageId::RepositoryOperationCancelled);
-        }
-        return Text(cabbird::MessageId::RepositoryOperationFailed);
     }
 
     [[nodiscard]] static ImVec4 PluginStateColor(
@@ -2958,8 +2825,7 @@ private:
     void HandleShellShortcuts() {
         const ImGuiIO& io = ImGui::GetIO();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F) &&
-            model_.State().route == Route::Plugins &&
-            model_.State().plugin_tab == Tab::Installed) {
+            model_.State().route == Route::Plugins) {
             focus_plugin_search_ = true;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape) && IsCompact() &&
@@ -3294,24 +3160,6 @@ private:
         return found == operations.rend() ? nullptr : &*found;
     }
 
-    void SubmitRepositoryInstall(const cabbird::RepositoryPluginView& plugin) {
-        if (!diagnostics_.repository_install) {
-            status_ = Text(cabbird::MessageId::RepositoryInstallProviderUnavailable);
-            status_failure_ = true;
-            return;
-        }
-        const auto submission = diagnostics_.repository_install(
-            plugin.entry.internal_name, plugin.entry.version);
-        if (submission.accepted) {
-            status_ = Text(cabbird::MessageId::RepositoryDownloadQueued);
-            status_failure_ = false;
-        } else {
-            const std::array<std::string_view, 1> arguments{submission.message};
-            status_ = Format(cabbird::MessageId::RepositoryInstallFailed, arguments);
-            status_failure_ = true;
-        }
-    }
-
     void RequestRepositoryUninstall(std::string_view plugin_id, std::string_view display_name) {
         const auto* operation = RepositoryOperation(plugin_id);
         if (operation != nullptr &&
@@ -3346,98 +3194,6 @@ private:
         }
     }
 
-    void DrawRepositoryWorkspace(bool updates_only) {
-        auto& state = model_.State();
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-        SetAvailableItemWidth(0.0f, 360.0f);
-        if (ImGui::InputTextWithHint("##RepositorySearch",
-                Text(cabbird::MessageId::PluginsSearchRepositoryHint), search_.data(),
-                search_.size())) {
-            state.search = search_.data();
-        }
-        ImGui::PopStyleVar();
-        ImGui::Separator();
-
-        std::size_t visible{};
-        for (const auto& plugin : model_.Snapshot().repository.plugins) {
-            if (!state.search.empty() &&
-                plugin.entry.internal_name.find(state.search) == std::string::npos &&
-                plugin.entry.name.find(state.search) == std::string::npos) {
-                continue;
-            }
-            const auto* installed = model_.Snapshot().FindPlugin(plugin.entry.internal_name);
-            const auto* operation = RepositoryOperation(plugin.entry.internal_name);
-            const auto install_state = cabbird::ResolveRepositoryPluginInstallState(
-                installed, plugin);
-            if (updates_only && !install_state.update_available) continue;
-            if (updates_only && installed != nullptr && settings_snapshot_.ready &&
-                !settings_snapshot_.values.updates_include_disabled && installed->IsDisabled()) {
-                continue;
-            }
-            ++visible;
-
-            ImGui::PushID(plugin.entry.internal_name.c_str());
-            const bool pending = operation != nullptr &&
-                operation->state != cabbird::RepositoryOperationState::Succeeded &&
-                operation->state != cabbird::RepositoryOperationState::Failed &&
-                operation->state != cabbird::RepositoryOperationState::Cancelled;
-            const bool current = install_state.installed && !install_state.update_available;
-            const bool enabled = !pending && (current || plugin.compatible);
-            const char* label = pending ? DisplayRepositoryOperationState(operation->state)
-                : current ? Text(cabbird::MessageId::CommonUninstall)
-                : install_state.update_available ? Text(cabbird::MessageId::CommonUpdate)
-                         : Text(cabbird::MessageId::CommonInstall);
-            const float button_width = 104.0f;
-            if (ImGui::BeginTable("RepositoryRow", 2,
-                    ImGuiTableFlags_SizingStretchProp, ImVec2(0.0f, 0.0f))) {
-                ImGui::TableSetupColumn(
-                    Text(cabbird::MessageId::CommonPlugin), ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn(
-                    Text(cabbird::MessageId::CommonAction),
-                    ImGuiTableColumnFlags_WidthFixed, button_width);
-                ImGui::TableNextRow(ImGuiTableRowFlags_None, 52.0f);
-                ImGui::TableSetColumnIndex(0);
-                ImGui::TextUnformatted(plugin.entry.name.empty()
-                    ? plugin.entry.internal_name.c_str()
-                    : plugin.entry.name.c_str());
-                const std::array<std::string_view, 3> metadata_arguments{
-                    plugin.entry.version, plugin.entry.author, plugin.entry.punchline};
-                ImGui::TextDisabled("%s", Format(
-                    cabbird::MessageId::RepositoryVersionMetadata,
-                    metadata_arguments).c_str());
-                if (!plugin.compatible) {
-                    ImGui::TextColored(WarningColor(), "%s", plugin.compatibility_reason.c_str());
-                }
-                if (operation != nullptr &&
-                    (operation->state == cabbird::RepositoryOperationState::Failed ||
-                     operation->state == cabbird::RepositoryOperationState::Succeeded)) {
-                    ImGui::TextDisabled("%s", operation->message.c_str());
-                }
-                ImGui::TableSetColumnIndex(1);
-                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
-                ImGui::BeginDisabled(!enabled);
-                if (ImGui::Button(label, ImVec2(button_width, 30.0f))) {
-                    if (current) {
-                        RequestRepositoryUninstall(plugin.entry.internal_name,
-                            plugin.entry.name);
-                    } else {
-                        SubmitRepositoryInstall(plugin);
-                    }
-                }
-                ImGui::EndDisabled();
-                ImGui::EndTable();
-            }
-            ImGui::Separator();
-            ImGui::PopID();
-        }
-        if (visible == 0) {
-            ImGui::Spacing();
-            ImGui::TextDisabled("%s", Text(updates_only
-                ? cabbird::MessageId::PluginsInstalledUpToDate
-                : cabbird::MessageId::PluginsNoRepositoryMatch));
-        }
-    }
-
     void DrawShellRoute() {
         switch (model_.State().route) {
         case Route::Plugins: DrawPluginsShell(); break;
@@ -3454,7 +3210,6 @@ private:
             return;
         }
         if (model_.State().route == Route::Plugins &&
-            model_.State().plugin_tab == Tab::Installed &&
             model_.State().selected_plugin_id == compact_plugin_detail_pending_id_) {
             compact_plugin_detail_ = true;
         }
@@ -3464,8 +3219,7 @@ private:
     void DrawPluginsShell() {
         auto& state = model_.State();
         ResolveCompactPluginDetail();
-        const bool compact_detail = IsCompact() && compact_plugin_detail_ &&
-            state.plugin_tab == Tab::Installed;
+        const bool compact_detail = IsCompact() && compact_plugin_detail_;
         const auto* selected = model_.Snapshot().FindPlugin(state.selected_plugin_id);
         if (compact_detail && selected != nullptr) {
             DrawShellPageHeader(Text(cabbird::MessageId::ShellRoutePlugins), {},
@@ -3486,41 +3240,15 @@ private:
             return;
         }
 
-        const bool installed = state.plugin_tab == Tab::Installed;
-        const bool third_party = state.plugin_tab == Tab::ThirdParty;
-        const bool repository_catalog =
-            state.plugin_tab == Tab::Available || state.plugin_tab == Tab::Updates;
-        const auto& repository = model_.Snapshot().repository;
-        const std::string_view repository_subtitle = repository.BrowseAvailable()
-            ? DisplayRepositoryState(repository.state)
-            : repository.reason;
-        DrawShellPageHeader(Text(cabbird::MessageId::ShellRoutePlugins),
-            installed ? std::string_view{} : repository_subtitle,
-            [this, installed, repository_catalog](const ImVec2& origin, const ImVec2& size) {
+        DrawShellPageHeader(Text(cabbird::MessageId::ShellRoutePlugins), {},
+            [this](const ImVec2& origin, const ImVec2& size) {
                 const float more_x = size.x - Scaled(42.0f);
                 const ImVec2 disc = Offset(origin, more_x, Scaled(10.0f));
                 DrawGlass(ImGui::GetWindowDrawList(), Offset(disc, -Scaled(4.0f), -Scaled(4.0f)),
                     Offset(disc, Scaled(34.0f), Scaled(34.0f)),
                     cabbird::glass::Variant::Regular, 12.0f);
                 ImGui::SetCursorScreenPos(disc);
-                if (repository_catalog) {
-                    if (DrawShellIconButton("repository-refresh", ShellGlyph::Refresh,
-                            Text(cabbird::MessageId::PluginsRefreshRepositories)) &&
-                        diagnostics_.repository_refresh) {
-                        const auto submission = diagnostics_.repository_refresh();
-                        if (submission.accepted) {
-                            status_ = Text(cabbird::MessageId::RepositoryRefreshQueued);
-                            status_failure_ = false;
-                        } else {
-                            const std::array<std::string_view, 1> arguments{submission.message};
-                            status_ = Format(
-                                cabbird::MessageId::RepositoryRefreshFailed, arguments);
-                            status_failure_ = true;
-                        }
-                    }
-                    return;
-                }
-                if (installed && DrawShellIconButton("plugin-page-more", ShellGlyph::More,
+                if (DrawShellIconButton("plugin-page-more", ShellGlyph::More,
                         Text(cabbird::MessageId::PluginsMoreActions))) {
                     ImGui::OpenPopup("Plugin page actions");
                 }
@@ -3540,42 +3268,16 @@ private:
 
         ImGui::BeginChild("PlatformPluginsRoute", ImVec2(0.0f, 0.0f), false,
             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        DrawPluginsTopBar(installed);
-        if (third_party) {
-            BeginShellBodyChild("PlatformThirdPartyPlugins", {}, true);
-            DrawRepositoryChannelsEditor();
-            EndShellBodyChild();
-        } else if (!installed) {
-            if (repository.BrowseAvailable()) {
-                BeginShellBodyChild("PlatformRepositoryCatalog", {}, true);
-                DrawRepositoryWorkspace(state.plugin_tab == Tab::Updates);
-                EndShellBodyChild();
-            } else {
-                DrawShellProviderUnavailable(
-                    Text(state.plugin_tab == Tab::Available
-                        ? cabbird::MessageId::PluginsCatalogTitle
-                        : cabbird::MessageId::PluginsUpdatesTitle),
-                    repository.reason.c_str());
-            }
-        } else {
-            DrawInstalledPluginWorkspace();
-        }
+        DrawPluginsTopBar();
+        DrawInstalledPluginWorkspace();
         ImGui::EndChild();
     }
 
-    void DrawPluginsTopBar(const bool installed) {
-        auto& state = model_.State();
-        const std::size_t installed_count = model_.Snapshot().runtime_summary.installed;
+    void DrawPluginsTopBar() {
         const std::string installed_label =
-            std::string(PluginTabLabel(Tab::Installed)) + "  " + std::to_string(installed_count);
-        const std::array<const char*, 4> tab_labels{installed_label.c_str(),
-            PluginTabLabel(Tab::Available), PluginTabLabel(Tab::Updates),
-            PluginTabLabel(Tab::ThirdParty)};
-        cabbird::glass::SegmentedOptions tab_options;
-        tab_options.height = 40.0f;
-        tab_options.scale = PlatformUiScale();
-        tab_options.padding_x = IsCompact() ? 10.0f : 16.0f;
-        const float tabs_width = cabbird::glass::SegmentedControlWidth(tab_labels, tab_options);
+            std::string(Text(cabbird::MessageId::PluginsTabInstalled)) + "  " +
+            std::to_string(model_.Snapshot().runtime_summary.installed);
+        const float label_width = ImGui::CalcTextSize(installed_label.c_str()).x;
         const std::array<const char*, 5> filter_labels{FilterLabel(Filter::All),
             FilterLabel(Filter::Favorites), FilterLabel(Filter::Running),
             FilterLabel(Filter::Disabled), FilterLabel(Filter::Issues)};
@@ -3587,36 +3289,27 @@ private:
         const float row_height = Scaled(52.0f);
         const float available = ImGui::GetContentRegionAvail().x;
         const float search_collapsed = Scaled(40.0f);
-        const bool one_row = !installed || available >= edge + tabs_width + gap +
+        const bool one_row = available >= edge + label_width + gap +
             search_collapsed + Scaled(8.0f) + filter_width + Scaled(8.0f) + sort_width + edge;
         ImGui::BeginChild("PlatformPluginsTopBar",
             ImVec2(0.0f, one_row ? row_height : row_height * 2.0f), false,
             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         const ImVec2 origin = ImGui::GetWindowPos();
         const float width = ImGui::GetWindowSize().x;
-        ImGui::SetCursorScreenPos(Offset(origin, edge, Scaled(6.0f)));
-        int selected = static_cast<int>(state.plugin_tab);
-        if (cabbird::glass::SegmentedControl("plugin-tabs", tab_labels, selected, tab_options)) {
-            state.plugin_tab = static_cast<Tab>(selected);
-            compact_plugin_detail_ = false;
-            compact_plugin_detail_pending_id_.clear();
-        }
-        if (installed) {
-            const float controls_y = one_row ? Scaled(8.0f) : row_height + Scaled(8.0f);
-            const float sort_x = width - edge - sort_width;
-            const float filter_x = sort_x - Scaled(8.0f) - filter_width;
-            // The search field is anchored to the filter and grows to the
-            // left; on its own row it may reach the left edge.
-            const float search_right = filter_x - Scaled(8.0f);
-            const float search_limit = one_row ? edge + tabs_width + gap : edge;
-            DrawPluginSearchField(Offset(origin, search_right, controls_y),
-                std::max(search_collapsed, std::min(Scaled(320.0f), search_right - search_limit)),
-                search_collapsed);
-            ImGui::SetCursorScreenPos(Offset(origin, filter_x, controls_y));
-            DrawPluginFilterControl(IsCompact());
-            ImGui::SetCursorScreenPos(Offset(origin, sort_x, controls_y));
-            DrawPluginSortControl();
-        }
+        ImGui::SetCursorScreenPos(Offset(origin, edge, (row_height - ImGui::GetTextLineHeight()) * 0.5f));
+        ImGui::TextUnformatted(installed_label.c_str());
+        const float controls_y = one_row ? Scaled(8.0f) : row_height + Scaled(8.0f);
+        const float sort_x = width - edge - sort_width;
+        const float filter_x = sort_x - Scaled(8.0f) - filter_width;
+        const float search_right = filter_x - Scaled(8.0f);
+        const float search_limit = one_row ? edge + label_width + gap : edge;
+        DrawPluginSearchField(Offset(origin, search_right, controls_y),
+            std::max(search_collapsed, std::min(Scaled(320.0f), search_right - search_limit)),
+            search_collapsed);
+        ImGui::SetCursorScreenPos(Offset(origin, filter_x, controls_y));
+        DrawPluginFilterControl(IsCompact());
+        ImGui::SetCursorScreenPos(Offset(origin, sort_x, controls_y));
+        DrawPluginSortControl();
         ImGui::EndChild();
     }
 
@@ -5419,7 +5112,6 @@ private:
         switch (section) {
         case SettingsSection::Interface: return Text(cabbird::MessageId::SettingsSectionInterface);
         case SettingsSection::Input: return Text(cabbird::MessageId::SettingsSectionInput);
-        case SettingsSection::Updates: return Text(cabbird::MessageId::SettingsSectionUpdates);
         case SettingsSection::Diagnostics:
             return Text(cabbird::MessageId::SettingsSectionDiagnostics);
         case SettingsSection::Advanced: return Text(cabbird::MessageId::SettingsSectionAdvanced);
@@ -5527,9 +5219,9 @@ private:
             const std::array<std::string_view, 1> arguments{key_text};
             return Format(cabbird::MessageId::SettingsVirtualKey, arguments);
         };
-        const UINT scan_code = MapVirtualKeyW(key, MAPVK_VK_TO_VSC);
+        const UINT scan_code = MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX);
         wchar_t buffer[64]{};
-        const LONG parameter = static_cast<LONG>(scan_code << 16U);
+        const LONG parameter = MAKELONG(0, MAKEWORD(LOBYTE(scan_code), HIBYTE(scan_code) == 0xe0));
         if (GetKeyNameTextW(parameter, buffer, static_cast<int>(std::size(buffer))) <= 0) {
             return fallback();
         }
@@ -5560,22 +5252,9 @@ private:
 
     [[nodiscard]] const char* PaletteLabel(
         const cabbird::CabbirdUiPalette value) noexcept {
-        switch (value) {
-        case cabbird::CabbirdUiPalette::Naiwa:
-            return Text(cabbird::MessageId::SettingsPaletteNaiwa);
-        case cabbird::CabbirdUiPalette::Moss:
-            return Text(cabbird::MessageId::SettingsPaletteMoss);
-        case cabbird::CabbirdUiPalette::Aurora:
-            return Text(cabbird::MessageId::SettingsPaletteAurora);
-        case cabbird::CabbirdUiPalette::Ember:
-            return Text(cabbird::MessageId::SettingsPaletteEmber);
-        case cabbird::CabbirdUiPalette::Paper:
-            return Text(cabbird::MessageId::SettingsPalettePaper);
-        case cabbird::CabbirdUiPalette::CabbirdHub: return kCabbirdHubPaletteLabel.c_str();
-        case cabbird::CabbirdUiPalette::Custom:
-            return Text(cabbird::MessageId::SettingsPaletteCustom);
-        }
-        return Text(cabbird::MessageId::SettingsPaletteNaiwa);
+        for (const auto& option : cabbird::kCabbirdUiPalettes)
+            if (option.palette == value) return Text(option.label);
+        return Text(cabbird::kCabbirdUiPalettes.front().label);
     }
 
     [[nodiscard]] const char* MinimumLogLevelLabel(
@@ -5638,204 +5317,6 @@ private:
         }
     }
 
-    // --- Third-party plugin source editor --------------------------------------
-
-    static std::string TrimAscii(std::string_view value) {
-        const auto begin = value.find_first_not_of(" \t\r\n");
-        if (begin == std::string_view::npos) return {};
-        const auto end = value.find_last_not_of(" \t\r\n");
-        return std::string(value.substr(begin, end - begin + 1));
-    }
-
-    static void CopyToBuffer(std::array<char, 1024>& buffer, std::string_view value) {
-        const std::size_t count = (std::min)(value.size(), buffer.size() - 1);
-        value.copy(buffer.data(), count);
-        buffer[count] = '\0';
-    }
-
-    [[nodiscard]] cabbird::PluginRepositoryConfig BuildRepositoryConfigFromEditor() const {
-        cabbird::PluginRepositoryConfig config;
-        config.enabled = repo_editor_master_enabled_;
-        config.allow_insecure_sources = repo_editor_allow_insecure_;
-        for (const auto& row : repo_editor_rows_) {
-            std::string url = TrimAscii(row.url.data());
-            if (url.empty()) continue;
-            config.repositories.push_back({std::move(url), row.enabled});
-        }
-        return config;
-    }
-
-    void LoadRepositoryEditor(const cabbird::PluginRepositoryConfig& config) {
-        repo_editor_master_enabled_ = config.enabled;
-        repo_editor_allow_insecure_ = config.allow_insecure_sources;
-        repo_editor_rows_.clear();
-        for (const auto& entry : config.repositories) {
-            RepositoryChannelRow row;
-            row.enabled = entry.enabled;
-            CopyToBuffer(row.url, entry.url);
-            repo_editor_rows_.push_back(row);
-        }
-        repo_editor_baseline_ = config;
-        repo_editor_loaded_ = true;
-    }
-
-    void EnsureRepositoryEditorLoaded() {
-        if (repo_editor_loaded_ || !diagnostics_.repository_config) return;
-        LoadRepositoryEditor(diagnostics_.repository_config());
-    }
-
-    [[nodiscard]] bool RepositoryEditorDirty() const {
-        return repo_editor_loaded_ &&
-            BuildRepositoryConfigFromEditor() != repo_editor_baseline_;
-    }
-
-    void ApplyRepositoryEditor() {
-        if (!diagnostics_.repository_configure) {
-            repo_editor_status_ = Text(cabbird::MessageId::SettingsRepositoriesProviderUnavailable);
-            repo_editor_status_failure_ = true;
-            return;
-        }
-        const auto config = BuildRepositoryConfigFromEditor();
-        for (const auto& entry : config.repositories) {
-            if (entry.enabled && !cabbird::IsPluginRepositoryUriAllowed(
-                    entry.url, config.allow_insecure_sources)) {
-                repo_editor_status_ = Text(cabbird::MessageId::SettingsRepositoriesInvalidUrl);
-                repo_editor_status_failure_ = true;
-                return;
-            }
-        }
-        {
-            std::scoped_lock operation_lock(operation_mutex_);
-            pending_repository_configure_ = config;
-        }
-        repo_editor_save_pending_ = true;
-        repo_editor_status_.clear();
-    }
-
-    void DrawRepositoryChannelsEditor() {
-        if (!diagnostics_.repository_config || !diagnostics_.repository_configure) {
-            ImGui::TextDisabled("%s",
-                Text(cabbird::MessageId::SettingsRepositoriesProviderUnavailable));
-            return;
-        }
-        EnsureRepositoryEditorLoaded();
-
-        ImGui::BeginDisabled(repo_editor_save_pending_);
-        cabbird::glass::Switch(StableLabel(cabbird::MessageId::SettingsRepositoriesEnable,
-            "repo-master-enable").c_str(), &repo_editor_master_enabled_);
-        ImGui::TextDisabled("%s", Text(cabbird::MessageId::SettingsRepositoriesEnableHint));
-        ImGui::Spacing();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(WarningColor(), "%s",
-            Text(cabbird::MessageId::SettingsRepositoriesWarning));
-        ImGui::PopTextWrapPos();
-        ImGui::Spacing();
-
-        // Live channel status from the coordinator snapshot.
-        const auto& repository = model_.Snapshot().repository;
-        const std::string online = std::to_string(repository.online_sources);
-        const std::string cached = std::to_string(repository.cached_sources);
-        const std::array<std::string_view, 2> source_arguments{online, cached};
-        ImGui::TextDisabled("%s", DisplayRepositoryState(repository.state));
-        ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextDisabled("%s",
-            Format(cabbird::MessageId::SettingsRepositoriesSources, source_arguments).c_str());
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        // One editable row per channel.
-        int remove_index = -1;
-        for (std::size_t index = 0; index < repo_editor_rows_.size(); ++index) {
-            ImGui::PushID(static_cast<int>(index));
-            auto& row = repo_editor_rows_[index];
-            cabbird::glass::Switch("##channel-enabled", &row.enabled);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", Text(cabbird::MessageId::SettingsRepositoriesToggleHint));
-            }
-            ImGui::SameLine();
-            const float remove_width = 34.0f;
-            ImGui::SetNextItemWidth(
-                AvailableItemWidth(remove_width + ImGui::GetStyle().ItemSpacing.x));
-            ImGui::InputTextWithHint("##channel-url",
-                Text(cabbird::MessageId::SettingsRepositoriesUrlHint),
-                row.url.data(), row.url.size());
-            ImGui::SameLine();
-            if (DrawShellIconButton("remove-channel", ShellGlyph::Close,
-                    Text(cabbird::MessageId::SettingsRepositoriesRemove))) {
-                remove_index = static_cast<int>(index);
-            }
-            ImGui::PopID();
-        }
-        if (remove_index >= 0) {
-            repo_editor_rows_.erase(repo_editor_rows_.begin() + remove_index);
-        }
-        if (repo_editor_rows_.empty()) {
-            ImGui::TextDisabled("%s", Text(cabbird::MessageId::SettingsRepositoriesEmpty));
-        }
-
-        ImGui::Spacing();
-        const std::string add_label = cabbird::StableDisplayLabel(
-            "+  " + std::string(Text(cabbird::MessageId::SettingsRepositoriesAdd)),
-            "repo-add-channel");
-        if (ImGui::Button(add_label.c_str())) {
-            repo_editor_rows_.emplace_back();
-        }
-        ImGui::EndDisabled();
-
-        ImGui::Separator();
-        ImGui::Spacing();
-        const char* const apply_text = Text(cabbird::MessageId::SettingsRepositoriesApply);
-        const char* const reset_text = Text(cabbird::MessageId::SettingsRepositoriesReset);
-        const float action_height = std::max(Scaled(32.0f), ImGui::GetFrameHeight());
-        const float action_padding_x = Scaled(14.0f);
-        ImFont* const font = ImGui::GetFont();
-        float ink_min_y = FLT_MAX;
-        float ink_max_y = -FLT_MAX;
-        // CJK merged into Segoe UI has different ink bounds from its line box.
-        // Use the shared bounds to keep both labels centred on the same baseline.
-        for (const char* label : {apply_text, reset_text}) {
-            while (*label != '\0') {
-                unsigned int codepoint{};
-                label += ImTextCharFromUtf8(&codepoint, label, nullptr);
-                const ImFontGlyph* const glyph = font->FindGlyph(static_cast<ImWchar>(codepoint));
-                if (glyph->Visible) {
-                    ink_min_y = std::min(ink_min_y, glyph->Y0);
-                    ink_max_y = std::max(ink_max_y, glyph->Y1);
-                }
-            }
-        }
-        const float ink_center_y = (ink_min_y + ink_max_y) * 0.5f *
-            ImGui::GetFontSize() / font->FontSize;
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-            ImVec2(action_padding_x, std::round(action_height * 0.5f - ink_center_y)));
-        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.5f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,
-            CapsuleRounding(ImVec2(0.0f, action_height)));
-        const bool dirty = RepositoryEditorDirty();
-        ImGui::BeginDisabled(!dirty || repo_editor_save_pending_);
-        if (PrimaryButton(StableLabel(cabbird::MessageId::SettingsRepositoriesApply,
-                "repo-apply").c_str(), ImVec2(std::max(Scaled(112.0f),
-                    ImGui::CalcTextSize(apply_text).x + action_padding_x * 2.0f), action_height))) {
-            ApplyRepositoryEditor();
-        }
-        ImGui::SameLine(0.0f, Scaled(12.0f));
-        if (ImGui::Button(StableLabel(cabbird::MessageId::SettingsRepositoriesReset,
-                "repo-reset").c_str(), ImVec2(std::max(Scaled(72.0f),
-                    ImGui::CalcTextSize(reset_text).x + action_padding_x * 2.0f), action_height))) {
-            LoadRepositoryEditor(repo_editor_baseline_);
-            repo_editor_status_.clear();
-        }
-        ImGui::EndDisabled();
-        ImGui::PopStyleVar(3);
-        if (!repo_editor_status_.empty()) {
-            ImGui::Spacing();
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextColored(repo_editor_status_failure_ ? ErrorColor() : InfoColor(),
-                "%s", repo_editor_status_.c_str());
-            ImGui::PopTextWrapPos();
-        }
-    }
-
     bool DrawSettingsSection(const SettingsSection section) {
         if (!settings_draft_) return false;
         auto& values = *settings_draft_;
@@ -5882,25 +5363,14 @@ private:
                 }, Text(cabbird::MessageId::SettingsRestartRequired));
             row("interface.palette", Text(cabbird::MessageId::SettingsPalette),
                 Text(cabbird::MessageId::SettingsPaletteHint),
-                CABBIRD_TEXT("palette theme color naiwa moss aurora ember paper cabbirdhub custom").c_str(), [&] {
+                "palette theme color light dark custom", [&] {
                     if (cabbird::glass::BeginCombo("##value", PaletteLabel(values.interface_palette))) {
-                        constexpr std::array<cabbird::CabbirdUiPalette, 7> options{
-                            cabbird::CabbirdUiPalette::Naiwa,
-                            cabbird::CabbirdUiPalette::Moss,
-                            cabbird::CabbirdUiPalette::Aurora,
-                            cabbird::CabbirdUiPalette::Ember,
-                            cabbird::CabbirdUiPalette::Paper,
-                            cabbird::CabbirdUiPalette::CabbirdHub,
-                            cabbird::CabbirdUiPalette::Custom};
-                        constexpr std::array<std::string_view, 7> ids{
-                            "palette-naiwa", "palette-moss", "palette-aurora", "palette-ember",
-                            "palette-paper", "palette-cabbirdhub", "palette-custom"};
-                        for (std::size_t index = 0; index < options.size(); ++index) {
+                        for (const auto& palette : cabbird::kCabbirdUiPalettes) {
                             const std::string option = cabbird::StableDisplayLabel(
-                                PaletteLabel(options[index]), ids[index]);
+                                Text(palette.label), palette.name);
                             if (ImGui::Selectable(option.c_str(),
-                                    values.interface_palette == options[index])) {
-                                values.interface_palette = options[index];
+                                    values.interface_palette == palette.palette)) {
+                                values.interface_palette = palette.palette;
                             }
                         }
                         ImGui::EndCombo();
@@ -5988,9 +5458,10 @@ private:
             row("interface.background_visibility", Text(cabbird::MessageId::SettingsBackgroundVisibility),
                 Text(cabbird::MessageId::SettingsBackgroundVisibilityHint),
                 "background wallpaper veil dim opacity readability", [&] {
-                    int value = static_cast<int>(std::lround(theme_opacity_edit_.value_or(theme_layout_.surface_opacity) * 100.0f));
+                    int value = 100 - static_cast<int>(std::lround(
+                        theme_opacity_edit_.value_or(theme_layout_.surface_opacity) * 100.0f));
                     if (cabbird::glass::SliderInt("##value", &value, 0, 100, "%d%%"))
-                        theme_opacity_edit_ = static_cast<float>(value) / 100.0f;
+                        theme_opacity_edit_ = 1.0f - static_cast<float>(value) / 100.0f;
                     if (theme_opacity_edit_ && !ImGui::IsItemActive() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
                         theme_layout_.surface_opacity = *theme_opacity_edit_;
                         { std::scoped_lock lock(theme_mutex_); theme_opacity_request_ = *theme_opacity_edit_; }
@@ -6071,39 +5542,6 @@ private:
                 Text(cabbird::MessageId::SettingsGamepadNavigationHint),
                 "controller", [&] { cabbird::glass::Switch("##value", &values.input_gamepad_navigation); });
             break;
-        case SettingsSection::Updates:
-            row("updates.channel", Text(cabbird::MessageId::SettingsUpdateChannel),
-                Text(cabbird::MessageId::SettingsUpdateChannelHint),
-                "stable preview nightly", [&] {
-                    const auto channel = values.updates_channel;
-                    const std::string stable = StableLabel(
-                        cabbird::MessageId::SettingsStable, "channel-stable");
-                    if (ImGui::RadioButton(
-                            stable.c_str(), channel == cabbird::PlatformUpdateChannel::Stable)) {
-                        values.updates_channel = cabbird::PlatformUpdateChannel::Stable;
-                    }
-                    ImGui::SameLine();
-                    const std::string preview = StableLabel(
-                        cabbird::MessageId::SettingsPreview, "channel-preview");
-                    if (ImGui::RadioButton(
-                            preview.c_str(), channel == cabbird::PlatformUpdateChannel::Preview)) {
-                        values.updates_channel = cabbird::PlatformUpdateChannel::Preview;
-                    }
-                    ImGui::SameLine();
-                    const std::string nightly = StableLabel(
-                        cabbird::MessageId::SettingsNightly, "channel-nightly");
-                    if (ImGui::RadioButton(
-                            nightly.c_str(), channel == cabbird::PlatformUpdateChannel::Nightly)) {
-                        values.updates_channel = cabbird::PlatformUpdateChannel::Nightly;
-                    }
-                });
-            row("updates.automatic_check", Text(cabbird::MessageId::SettingsAutomaticUpdates),
-                Text(cabbird::MessageId::SettingsAutomaticUpdatesHint),
-                "repository network", [&] { cabbird::glass::Switch("##value", &values.updates_automatic_check); });
-            row("updates.include_disabled", Text(cabbird::MessageId::SettingsIncludeDisabled),
-                Text(cabbird::MessageId::SettingsIncludeDisabledHint),
-                "repository profile", [&] { cabbird::glass::Switch("##value", &values.updates_include_disabled); });
-            break;
         case SettingsSection::Diagnostics:
             row("diagnostics.log_level", Text(cabbird::MessageId::SettingsMinimumLogLevel),
                 Text(cabbird::MessageId::SettingsLogLevelHint),
@@ -6171,8 +5609,6 @@ private:
                         model_.Snapshot().diagnostics.runtime_version);
                     fact(Text(cabbird::MessageId::SettingsSdkApi),
                         "V" + std::to_string(CABBIRD_PLUGIN_API_V1_MAJOR));
-                    fact(Text(cabbird::MessageId::SettingsRepository),
-                        DisplayRepositoryState(model_.Snapshot().repository.state));
                     ImGui::TableNextRow(ImGuiTableRowFlags_None, 38.0f);
                     ImGui::TableNextColumn();
                     ImGui::TextDisabled(
@@ -6270,455 +5706,6 @@ private:
         ImGui::EndPopup();
     }
 
-    static constexpr ImVec4 kNoticePaneTint{1.000f, 0.989f, 0.954f, 1.0f};
-    static constexpr ImVec4 kNoticeInk{0.106f, 0.110f, 0.122f, 1.0f};
-    static constexpr ImVec4 kNoticeMutedInk{0.361f, 0.373f, 0.400f, 1.0f};
-    static constexpr ImVec4 kNoticeCautionInk{0.620f, 0.412f, 0.020f, 1.0f};
-    static constexpr ImVec4 kNoticeCautionMark{0.949f, 0.718f, 0.020f, 1.0f};
-    static constexpr ImVec4 kNoticeLinkInk{0.078f, 0.404f, 0.784f, 1.0f};
-    static constexpr ImVec4 kNoticeDangerInk{0.702f, 0.149f, 0.118f, 1.0f};
-    static constexpr ImVec4 kNoticeDangerMark{0.859f, 0.216f, 0.180f, 1.0f};
-
-    [[nodiscard]] bool NoticeGateClosed() const {
-        return !notice_accepted_;
-    }
-
-    void AcceptNotice() {
-        notice_accepted_ = true;
-        next_snapshot_refresh_ = {};
-        cabbird::SetHostUiPluginDrawSuppressed(false);
-        if (diagnostics_.settings_record_notice_scroll &&
-            (!settings_snapshot_.ready ||
-             settings_snapshot_.values.interface_notice_scrolled_version <
-                 cabbird::kPlatformNoticeVersion)) {
-            // Draw() already holds operation_mutex_.
-            notice_scroll_version_to_record_ = cabbird::kPlatformNoticeVersion;
-        }
-    }
-
-    void DrawNoticeEmphasis(const char* text, const char* text_end) const {
-        ImGui::TextUnformatted(text, text_end);
-        const ImVec2 origin = ImGui::GetItemRectMin();
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(),
-            ImVec2(origin.x + std::max(0.5f, Scaled(0.5f)), origin.y),
-            ImGui::GetColorU32(ImGuiCol_Text), text, text_end);
-    }
-
-    void DrawNoticeRuns(const std::vector<cabbird::NoticeRun>& runs) {
-        std::string text;
-        for (const cabbird::NoticeRun& run : runs) text += run.text;
-        ImFont* const font = ImGui::GetFont();
-        const float font_size = ImGui::GetFontSize();
-        const float wrap_width = ImGui::GetContentRegionAvail().x;
-        const ImVec2 origin = ImGui::GetCursorScreenPos();
-        float y = origin.y;
-        ImGui::BeginGroup();
-        ImGui::PushTextWrapPos(-1.0f);
-        const char* const text_begin = text.data();
-        const char* const text_end = text_begin + text.size();
-        for (const char* line = text_begin; line < text_end;) {
-            // Wrap the whole paragraph so styled fragments share the same left edge.
-            const char* line_end = font->CalcWordWrapPositionA(
-                font_size / font->FontSize, line, text_end, wrap_width);
-            if (line_end == line) {
-                unsigned int codepoint{};
-                line_end += ImTextCharFromUtf8(&codepoint, line, text_end);
-            }
-            float x = origin.x;
-            std::size_t run_begin = 0;
-            for (const cabbird::NoticeRun& run : runs) {
-                const char* const begin = std::max(line, text_begin + run_begin);
-                run_begin += run.text.size();
-                const char* const end = std::min(line_end, text_begin + run_begin);
-                if (begin >= end) continue;
-                ImGui::SetCursorScreenPos(ImVec2(x, y));
-                switch (run.style) {
-                case cabbird::NoticeRunStyle::Text:
-                    ImGui::TextUnformatted(begin, end);
-                    break;
-                case cabbird::NoticeRunStyle::Emphasis:
-                    DrawNoticeEmphasis(begin, end);
-                    break;
-                case cabbird::NoticeRunStyle::Code:
-                case cabbird::NoticeRunStyle::Link:
-                    ImGui::PushStyleColor(ImGuiCol_Text,
-                        run.style == cabbird::NoticeRunStyle::Link ? kNoticeLinkInk : kNoticeMutedInk);
-                    ImGui::TextUnformatted(begin, end);
-                    ImGui::PopStyleColor();
-                    if (run.style == cabbird::NoticeRunStyle::Link) {
-                        if (ImGui::IsItemHovered()) {
-                            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                            ImGui::SetTooltip("%s", run.url.c_str());
-                        }
-                        if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
-                            pending_external_url_ = run.url;
-                        }
-                    }
-                    break;
-                }
-                x += font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, begin, end).x;
-            }
-            y += ImGui::GetTextLineHeight();
-            line = line_end;
-            while (line < text_end && (*line == ' ' || *line == '\t')) ++line;
-        }
-        ImGui::PopTextWrapPos();
-        ImGui::EndGroup();
-    }
-
-    void DrawNoticeDocument(const cabbird::NoticeDocument& document) {
-        // Baked tiers, not window scaling: scaling a baked atlas blurs the glyphs.
-        const float ui_scale = PlatformUiScale();
-        ImFont* const body_font = FontForScale(ui_scale * 1.12f);
-        ImFont* const heading_font = FontForScale(ui_scale * 1.55f);
-        ImFont* const subheading_font = FontForScale(ui_scale * 1.28f);
-        const auto draw_block = [&](const cabbird::NoticeBlock& block) {
-            ImFont* font = body_font;
-            if (block.kind == cabbird::NoticeBlockKind::Heading) font = heading_font;
-            else if (block.kind == cabbird::NoticeBlockKind::Subheading) font = subheading_font;
-            const bool pushed = font != nullptr;
-            if (pushed) ImGui::PushFont(font);
-            switch (block.kind) {
-            case cabbird::NoticeBlockKind::Heading:
-                DrawNoticeRuns(block.runs);
-                ImGui::Spacing();
-                break;
-            case cabbird::NoticeBlockKind::Subheading:
-                DrawNoticeRuns(block.runs);
-                ImGui::Spacing();
-                break;
-            case cabbird::NoticeBlockKind::Paragraph:
-                DrawNoticeRuns(block.runs);
-                ImGui::Spacing();
-                break;
-            case cabbird::NoticeBlockKind::Bullet:
-                ImGui::Bullet();
-                ImGui::SameLine();
-                DrawNoticeRuns(block.runs);
-                ImGui::Spacing();
-                break;
-            case cabbird::NoticeBlockKind::Numbered:
-                ImGui::TextUnformatted(block.marker.c_str());
-                ImGui::SameLine();
-                DrawNoticeRuns(block.runs);
-                ImGui::Spacing();
-                break;
-            case cabbird::NoticeBlockKind::Separator:
-                ImGui::Separator();
-                break;
-            }
-            if (pushed) ImGui::PopFont();
-        };
-        for (const cabbird::NoticeBlock& block : document.blocks) {
-            if (block.alert == cabbird::NoticeAlert::None) {
-                draw_block(block);
-                continue;
-            }
-            // Alert lines are indented and carry a rule, so consecutive blocks
-            // read as one callout. Caution alerts are rendered in red, Warning
-            // alerts stay amber/gold, and informational alerts keep body ink
-            // with a muted rule.
-            const bool is_caution = block.alert == cabbird::NoticeAlert::Caution;
-            const bool is_warning = block.alert == cabbird::NoticeAlert::Warning;
-            const ImVec4 alert_ink = is_caution
-                ? kNoticeDangerInk
-                : (is_warning ? kNoticeCautionInk : kNoticeInk);
-            const ImVec4 alert_mark = is_caution
-                ? kNoticeDangerMark
-                : (is_warning ? kNoticeCautionMark : kNoticeMutedInk);
-            const float indent = Scaled(14.0f);
-            const ImVec2 start = ImGui::GetCursorScreenPos();
-            ImGui::PushStyleColor(ImGuiCol_Text, alert_ink);
-            ImGui::Indent(indent);
-            draw_block(block);
-            ImGui::Unindent(indent);
-            ImGui::PopStyleColor();
-            const ImVec2 end = ImGui::GetCursorScreenPos();
-            ImGui::GetWindowDrawList()->AddRectFilled(
-                ImVec2(start.x, start.y - Scaled(2.0f)),
-                ImVec2(start.x + Scaled(3.0f), end.y - Scaled(4.0f)),
-                ImGui::GetColorU32(alert_mark),
-                Scaled(1.5f));
-        }
-    }
-
-    enum class NoticeQuizChoice : std::uint8_t {
-        FreeOpenSource = 0,
-        XianyuPurchase = 1,
-        PaidLicenseKey = 2,
-    };
-
-    static constexpr std::array<NoticeQuizChoice, 3> kNoticeQuizChoices{
-        NoticeQuizChoice::XianyuPurchase,
-        NoticeQuizChoice::PaidLicenseKey,
-        NoticeQuizChoice::FreeOpenSource,
-    };
-
-    [[nodiscard]] static cabbird::MessageId NoticeQuizChoiceMessage(
-        const NoticeQuizChoice choice) noexcept {
-        switch (choice) {
-        case NoticeQuizChoice::FreeOpenSource:
-            return cabbird::MessageId::NoticeQuizOptionFree;
-        case NoticeQuizChoice::XianyuPurchase:
-            return cabbird::MessageId::NoticeQuizOptionXianyu;
-        case NoticeQuizChoice::PaidLicenseKey:
-            return cabbird::MessageId::NoticeQuizOptionPaidKey;
-        }
-        return cabbird::MessageId::NoticeQuizOptionFree;
-    }
-
-    [[nodiscard]] static std::string_view NoticeQuizChoiceId(
-        const NoticeQuizChoice choice) noexcept {
-        switch (choice) {
-        case NoticeQuizChoice::FreeOpenSource:
-            return "first-run-notice-choice-free";
-        case NoticeQuizChoice::XianyuPurchase:
-            return "first-run-notice-choice-xianyu";
-        case NoticeQuizChoice::PaidLicenseKey:
-            return "first-run-notice-choice-paid";
-        }
-        return "first-run-notice-choice-free";
-    }
-
-    void DrawFirstRunNoticePopup(const bool pending) {
-        if (!pending) return;
-        // Id is not localized; the document heading is the title.
-        constexpr const char* kNoticePopupId = "first-run-notice";
-        // ImGui can retire an inactive popup while the display is minimized or
-        // all UI is hidden. A separate "opened" flag then leaves an invisible
-        // notice capturing input forever after the viewport returns.
-        if (!ImGui::IsPopupOpen(kNoticePopupId)) {
-            ImGui::OpenPopup(kNoticePopupId);
-        }
-        // Sized against the viewport, not the shell: while the notice stands the
-        // shell window is a 1x1 stub.
-        const ImVec2 viewport_size = ImGui::GetMainViewport()->Size;
-        const float modal_width = std::min(
-            Scaled(700.0f), std::max(1.0f, viewport_size.x - Scaled(48.0f)));
-        const float modal_height = std::min(
-            Scaled(620.0f), std::max(1.0f, viewport_size.y - Scaled(56.0f)));
-        ImGui::SetNextWindowSize(ImVec2(modal_width, modal_height), ImGuiCond_Always);
-        // Centred on the viewport: there is no shell to anchor to.
-        const ImGuiViewport* const viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(
-            ImVec2(viewport->Pos.x + viewport->Size.x * 0.5f,
-                viewport->Pos.y + viewport->Size.y * 0.5f),
-            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        // No Escape handling and no close button.
-        if (!ImGui::BeginPopupModal(kNoticePopupId, nullptr,
-                ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
-                    // Only the body scrolls; the footer stays put.
-                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            return;
-        }
-        // The card floats on the game frame, with no themed shell behind it to
-        // carry the palette's ink, so it names its own pane. The options below
-        // are this card's alone -- an own copy of SurfaceOptions handed to
-        // RegisterWindowSurface, exactly as a plugin window does it -- so the
-        // shell's surfaces and the plugin windows keep resolving theirs and are
-        // untouched. The material matches a plugin window over the game (deep
-        // backdrop, heavy face, soft rim, and the variant's own saturation); only
-        // the veil is a few points stronger, because near-black type needs a
-        // paler face than a dark-ink window does.
-        cabbird::glass::SurfaceOptions surface;
-        surface.variant = cabbird::glass::Variant::Regular;
-        surface.rounding = ImGui::GetStyle().PopupRounding;
-        surface.scale = ImGui::GetIO().FontGlobalScale > 0.0f
-            ? ImGui::GetIO().FontGlobalScale : 1.0f;
-        surface.clip = false;
-        surface.shadow = true;
-        surface.tint = kNoticePaneTint;
-        surface.tint_strength = 0.56f;
-        surface.face_blur = 2.0f;
-        surface.rim_blur = 1.7f;
-        surface.deep_backdrop = true;
-        cabbird::glass::RegisterWindowSurface(surface);
-        ImGui::PushStyleColor(ImGuiCol_Text, kNoticeInk);
-        ImFont* const footer_font = FontForScale(PlatformUiScale() * 1.12f);
-        const bool footer_pushed = footer_font != nullptr;
-        const float avail_width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-        const ImVec2 item_spacing = ImGui::GetStyle().ItemSpacing;
-        const float frame_padding = ImGui::GetStyle().FramePadding.x * 2.0f;
-        const float choice_gap = Scaled(10.0f);
-        const std::string_view prompt_text = Text(cabbird::MessageId::NoticeQuizPrompt);
-        const bool wrong_selected = notice_selected_choice_.has_value() &&
-            *notice_selected_choice_ != NoticeQuizChoice::FreeOpenSource;
-        const std::string_view wrong_hint_text = wrong_selected
-            ? Text(cabbird::MessageId::NoticeQuizWrongHint)
-            : std::string_view{};
-        if (footer_pushed) ImGui::PushFont(footer_font);
-        const float button_height = std::max(Scaled(40.0f), ImGui::GetFrameHeight());
-        const float choice_height = std::max(Scaled(36.0f), ImGui::GetFrameHeight());
-        const float three_col_width = (avail_width - choice_gap * 2.0f) / 3.0f;
-        float max_choice_width = 0.0f;
-        for (const NoticeQuizChoice choice : kNoticeQuizChoices) {
-            const std::string_view text = Text(NoticeQuizChoiceMessage(choice));
-            max_choice_width = std::max(max_choice_width,
-                ImGui::CalcTextSize(text.data(), text.data() + text.size()).x +
-                    frame_padding + Scaled(12.0f));
-        }
-        const bool stack_choices = three_col_width < max_choice_width;
-        const float choices_height = stack_choices
-            ? choice_height * 3.0f + item_spacing.y * 2.0f
-            : choice_height;
-        const float prompt_height = ImGui::CalcTextSize(
-            prompt_text.data(), prompt_text.data() + prompt_text.size(),
-            false, avail_width).y;
-        const float wrong_hint_height = wrong_selected
-            ? ImGui::CalcTextSize(
-                  wrong_hint_text.data(), wrong_hint_text.data() + wrong_hint_text.size(),
-                  false, avail_width).y + item_spacing.y
-            : 0.0f;
-        if (footer_pushed) ImGui::PopFont();
-        // Reserve the actual footer rows and leave ten logical pixels below the buttons.
-        const float footer_height = 1.0f + prompt_height + choices_height + wrong_hint_height +
-            button_height + item_spacing.y * 4.0f + Scaled(10.0f) -
-            ImGui::GetStyle().WindowPadding.y;
-        const float body_height = std::max(
-            1.0f, ImGui::GetContentRegionAvail().y - footer_height);
-        ImGui::BeginChild("FirstRunNoticeBody", ImVec2(0.0f, body_height), false);
-        if (notice_document_ != nullptr) {
-            DrawNoticeDocument(*notice_document_);
-            if (notice_body_layout_ready_) {
-                const float scroll_max_y = ImGui::GetScrollMaxY();
-                if (scroll_max_y <= 1.0f ||
-                    ImGui::GetScrollY() >= scroll_max_y - Scaled(8.0f)) {
-                    notice_scrolled_to_bottom_ = true;
-                }
-            } else {
-                notice_body_layout_ready_ = true;
-            }
-        } else {
-            // Missing document: show the expected path, keep the gate closed.
-            ImGui::TextColored(kNoticeDangerInk, "!  %s",
-                cabbird::NoticeDocumentPath(diagnostics_.runtime_root,
-                    cabbird::kFirstRunNoticeDocument,
-                    cabbird::LocaleName(diagnostics_.translator->locale()))
-                    .string().c_str());
-        }
-        ImGui::EndChild();
-        ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.0f, 0.0f, 0.0f, 0.14f));
-        ImGui::Separator();
-        ImGui::PopStyleColor();
-        if (footer_pushed) ImGui::PushFont(footer_font);
-        const auto draw_pill_button = [&](const std::string& label, const ImVec2 size,
-                                          const ImVec4& bg, const ImVec4& bg_hover,
-                                          const ImVec4& bg_active, const ImVec4& border,
-                                          const ImVec4& text_color, const bool draw_border) {
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, CapsuleRounding(size));
-            ImGui::PushStyleVar(
-                ImGuiStyleVar_FrameBorderSize, draw_border ? Scaled(1.0f) : 0.0f);
-            ImGui::PushStyleColor(ImGuiCol_Button, bg);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, bg_hover);
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, bg_active);
-            ImGui::PushStyleColor(ImGuiCol_Border, border);
-            ImGui::PushStyleColor(ImGuiCol_Text, kClear);
-            const bool pressed = ImGui::Button(label.c_str(), size);
-            ImGui::PopStyleColor(5);
-            ImGui::PopStyleVar(2);
-            // Centre the visible glyphs rather than the font's ascent/descent box.
-            ImFont* const font = ImGui::GetFont();
-            const float font_size = ImGui::GetFontSize();
-            const float font_scale = font_size / font->FontSize;
-            const char* const text_end = ImGui::FindRenderedTextEnd(label.c_str());
-            ImVec2 ink_min(FLT_MAX, FLT_MAX), ink_max(-FLT_MAX, -FLT_MAX);
-            float advance = 0.0f;
-            for (const char* text = label.c_str(); text < text_end;) {
-                unsigned int codepoint{};
-                text += ImTextCharFromUtf8(&codepoint, text, text_end);
-                const ImFontGlyph* const glyph = font->FindGlyph(static_cast<ImWchar>(codepoint));
-                if (glyph->Visible) {
-                    ink_min.x = std::min(ink_min.x, advance + glyph->X0 * font_scale);
-                    ink_min.y = std::min(ink_min.y, glyph->Y0 * font_scale);
-                    ink_max.x = std::max(ink_max.x, advance + glyph->X1 * font_scale);
-                    ink_max.y = std::max(ink_max.y, glyph->Y1 * font_scale);
-                }
-                advance += glyph->AdvanceX * font_scale;
-            }
-            if (ink_min.x <= ink_max.x) {
-                const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-                ImGui::GetWindowDrawList()->AddText(font, font_size,
-                    ImVec2((min.x + max.x - ink_min.x - ink_max.x) * 0.5f,
-                        (min.y + max.y - ink_min.y - ink_max.y) * 0.5f),
-                    ImGui::GetColorU32(text_color),
-                    label.c_str(), text_end);
-            }
-            return pressed;
-        };
-        const auto& theme = cabbird::CabbirdUiTheme();
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted(prompt_text.data(), prompt_text.data() + prompt_text.size());
-        ImGui::PopTextWrapPos();
-        const float choice_width = stack_choices ? avail_width : three_col_width;
-        const ImVec2 choice_size(choice_width, choice_height);
-        for (std::size_t index = 0; index < kNoticeQuizChoices.size(); ++index) {
-            if (!stack_choices && index > 0) ImGui::SameLine(0.0f, choice_gap);
-            const NoticeQuizChoice choice = kNoticeQuizChoices[index];
-            const bool selected = notice_selected_choice_ == choice;
-            const bool correct = choice == NoticeQuizChoice::FreeOpenSource;
-            const std::string label = StableLabel(
-                NoticeQuizChoiceMessage(choice), NoticeQuizChoiceId(choice));
-            ImVec4 bg{0.0f, 0.0f, 0.0f, 0.055f};
-            ImVec4 bg_hover{0.0f, 0.0f, 0.0f, 0.105f};
-            ImVec4 bg_active{0.0f, 0.0f, 0.0f, 0.155f};
-            ImVec4 border{0.0f, 0.0f, 0.0f, 0.14f};
-            ImVec4 text_color = kNoticeInk;
-            bool draw_border = true;
-            if (selected && correct) {
-                bg = AccentColor();
-                bg_hover = AccentColor();
-                bg_active = ThemeColor(theme.accent_active);
-                border = kClear;
-                text_color = ThemeColor(theme.inverse_text);
-                draw_border = false;
-            } else if (selected) {
-                bg = ImVec4(kNoticeDangerInk.x, kNoticeDangerInk.y, kNoticeDangerInk.z, 0.14f);
-                bg_hover = ImVec4(kNoticeDangerInk.x, kNoticeDangerInk.y, kNoticeDangerInk.z, 0.20f);
-                bg_active = ImVec4(kNoticeDangerInk.x, kNoticeDangerInk.y, kNoticeDangerInk.z, 0.26f);
-                border = kNoticeDangerInk;
-                text_color = kNoticeDangerInk;
-            }
-            if (draw_pill_button(
-                    label, choice_size, bg, bg_hover, bg_active, border, text_color, draw_border)) {
-                notice_selected_choice_ = choice;
-            }
-        }
-        if (wrong_selected) {
-            ImGui::PushStyleColor(ImGuiCol_Text, kNoticeDangerInk);
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextUnformatted(
-                wrong_hint_text.data(), wrong_hint_text.data() + wrong_hint_text.size());
-            ImGui::PopTextWrapPos();
-            ImGui::PopStyleColor();
-        }
-        const std::string confirm_label = StableLabel(
-            notice_scrolled_to_bottom_
-                ? cabbird::MessageId::NoticeConfirm
-                : cabbird::MessageId::NoticeScrollRequired,
-            "first-run-notice-confirm");
-        const float button_width = std::min(std::max(Scaled(160.0f),
-            ImGui::CalcTextSize(confirm_label.c_str(), nullptr, true).x + frame_padding),
-            std::max(1.0f, ImGui::GetContentRegionAvail().x));
-        const ImVec2 button_size(button_width, button_height);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-            std::max(0.0f, (ImGui::GetContentRegionAvail().x - button_width) * 0.5f));
-        const bool can_accept = notice_scrolled_to_bottom_ &&
-            notice_selected_choice_ == NoticeQuizChoice::FreeOpenSource &&
-            notice_document_ != nullptr;
-        ImGui::BeginDisabled(!can_accept);
-        if (draw_pill_button(confirm_label, button_size, AccentColor(), AccentColor(),
-                ThemeColor(theme.accent_active), kClear, ThemeColor(theme.inverse_text), false) &&
-            can_accept) {
-            AcceptNotice();
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndDisabled();
-        if (footer_pushed) ImGui::PopFont();
-        ImGui::PopStyleColor();
-        ImGui::EndPopup();
-    }
-
     void DrawSettingsShell() {
         const std::string subtitle = settings_snapshot_.ready
             ? std::string{}
@@ -6775,8 +5762,8 @@ private:
 
         ImGui::BeginChild("PlatformSettingsWorkspace", ImVec2(0.0f, 0.0f), false,
             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        constexpr std::array<SettingsSection, 6> sections{
-            SettingsSection::Interface, SettingsSection::Input, SettingsSection::Updates,
+        constexpr std::array<SettingsSection, 5> sections{
+            SettingsSection::Interface, SettingsSection::Input,
             SettingsSection::Diagnostics, SettingsSection::Advanced, SettingsSection::About};
         const float rail_width = Scaled(
             layout_mode_ == LayoutMode::Wide ? 200.0f : 180.0f);
@@ -7624,16 +6611,12 @@ private:
 
     void FlushSettingsActions() {
         std::optional<cabbird::PlatformSettingsApplyRequest> apply;
-        std::optional<cabbird::PluginRepositoryConfig> repository_configure;
         std::optional<std::string> route;
-        std::optional<std::uint32_t> notice_scroll_version;
         std::optional<std::string> external_url;
         {
             std::scoped_lock operation_lock(operation_mutex_);
             apply.swap(pending_settings_apply_);
-            repository_configure.swap(pending_repository_configure_);
             route.swap(settings_route_to_record_);
-            notice_scroll_version.swap(notice_scroll_version_to_record_);
             external_url.swap(pending_external_url_);
         }
         if (!external_url) external_url = cabbird::ConsumeHostUiExternalUrlRequest();
@@ -7666,43 +6649,10 @@ private:
                 mailbox->result = std::move(result);
             }
         }
-        if (repository_configure) {
-            const auto mailbox = repository_configure_mailbox_;
-            const auto provider = diagnostics_.repository_configure;
-            const auto operation = [mailbox, provider, config = *repository_configure] {
-                cabbird::RepositoryOperationSubmission submission;
-                if (provider) {
-                    submission = provider(config);
-                } else {
-                    submission.message = "repository configuration provider is unavailable";
-                }
-                std::scoped_lock lock(mailbox->mutex);
-                mailbox->result = RepositoryConfigureResult{config, std::move(submission)};
-            };
-            std::uint32_t error = ERROR_SUCCESS;
-            if (submit) error = submit(operation);
-            else operation();
-            if (error != ERROR_SUCCESS) {
-                cabbird::RepositoryOperationSubmission submission;
-                submission.message = "lifecycle dispatcher rejected repository configuration: " +
-                    std::to_string(error);
-                std::scoped_lock lock(mailbox->mutex);
-                mailbox->result = RepositoryConfigureResult{
-                    *repository_configure, std::move(submission)};
-            }
-        }
         if (route && diagnostics_.settings_record_route) {
             const auto provider = diagnostics_.settings_record_route;
             const auto operation = [provider, route = *route] {
                 static_cast<void>(provider(route));
-            };
-            if (submit) static_cast<void>(submit(operation));
-            else operation();
-        }
-        if (notice_scroll_version && diagnostics_.settings_record_notice_scroll) {
-            const auto provider = diagnostics_.settings_record_notice_scroll;
-            const auto operation = [provider, version = *notice_scroll_version] {
-                static_cast<void>(provider(version));
             };
             if (submit) static_cast<void>(submit(operation));
             else operation();
@@ -8183,7 +7133,7 @@ private:
     std::jthread catalog_worker_;
     mutable std::mutex theme_mutex_;
     std::condition_variable_any theme_changed_;
-    cabbird::CabbirdUiPalette theme_requested_palette_{cabbird::CabbirdUiPalette::Naiwa};
+    cabbird::CabbirdUiPalette theme_requested_palette_{cabbird::CabbirdUiPalette::Paper};
     bool theme_reload_{true};
     bool theme_pick_request_{};
     bool theme_picker_running_{};
@@ -8248,39 +7198,20 @@ private:
     std::uint64_t settings_base_revision_{};
     std::shared_ptr<SettingsApplyMailbox> settings_apply_mailbox_{
         std::make_shared<SettingsApplyMailbox>()};
-    std::shared_ptr<RepositoryConfigureMailbox> repository_configure_mailbox_{
-        std::make_shared<RepositoryConfigureMailbox>()};
     std::optional<cabbird::PlatformSettingsApplyRequest> pending_settings_apply_;
-    std::optional<cabbird::PluginRepositoryConfig> pending_repository_configure_;
     std::optional<std::string> settings_route_to_record_;
-    std::optional<std::uint32_t> notice_scroll_version_to_record_;
     std::optional<Route> settings_pending_route_;
     std::optional<Route> settings_route_after_save_;
     std::vector<cabbird::PlatformSettingsValidationError> settings_validation_errors_;
     std::string settings_apply_error_;
     bool settings_save_pending_{};
     bool settings_route_restored_{};
-    bool notice_accepted_{};
-    bool notice_revealed_{};
-    bool notice_body_layout_ready_{};
-    bool notice_scrolled_to_bottom_{};
-    std::optional<NoticeQuizChoice> notice_selected_choice_;
-    // Notice document; null when the installation is missing it.
-    std::shared_ptr<const cabbird::NoticeDocument> notice_document_;
     std::optional<std::string> pending_external_url_;
     bool settings_hotkey_capture_{};
     bool settings_hotkey_hide_all_{};
     bool settings_hotkey_capture_drawn_{};
     std::array<bool, 256> settings_hotkey_down_{};
     bool settings_leave_popup_requested_{};
-    bool repo_editor_loaded_{};
-    bool repo_editor_master_enabled_{true};
-    bool repo_editor_allow_insecure_{};
-    std::vector<RepositoryChannelRow> repo_editor_rows_;
-    cabbird::PluginRepositoryConfig repo_editor_baseline_;
-    std::string repo_editor_status_;
-    bool repo_editor_status_failure_{};
-    bool repo_editor_save_pending_{};
     std::array<char, 256> search_{};
     std::array<char, 256> performance_search_{};
     std::array<char, 256> settings_search_{};
@@ -8402,7 +7333,6 @@ bool InitializePlatformUi(
             plugins, std::move(diagnostics), std::move(state), std::move(plugin_owner));
         if (!ui->Ready()) return false;
         g_platform_ui = std::move(ui);
-        cabbird::SetHostUiPluginDrawSuppressed(true);
     }
     return true;
 }
@@ -8523,7 +7453,6 @@ bool ShutdownPlatformUi() {
         g_platform_ui_state = *result.state;
         g_platform_ui.reset();
         g_platform_ui_shutdown_pending = false;
-        cabbird::SetHostUiPluginDrawSuppressed(false);
     }
     return true;
 }
@@ -8932,8 +7861,7 @@ void RunPlatform(
             host.hide_all_key != host.toggle_key) {
             cabbird::SetHostUiAllHidden(!cabbird::HostUiAllHidden());
         }
-        if (host.menu_hotkey.Consume(recording_hotkey, menu_focus, toggle_state) &&
-            !cabbird::HostUiPluginDrawSuppressed()) {
+        if (host.menu_hotkey.Consume(recording_hotkey, menu_focus, toggle_state)) {
             if (!host.attached) {
                 // A desktop host remains reachable through its taskbar entry.
                 // Hiding it would make this focus-gated hotkey unable to reveal it.
@@ -9007,9 +7935,7 @@ void RunPlatform(
         {
             std::scoped_lock lock(*plugin_mutex);
             DrawPlatformUi();
-            if (!cabbird::HostUiPluginDrawSuppressed()) {
-                plugins.Draw(ImGui::GetCurrentContext(), cabbird::HostUiAllHidden());
-            }
+            plugins.Draw(ImGui::GetCurrentContext(), cabbird::HostUiAllHidden());
         }
         plugins.PublishUiCapture(CurrentPlatformUiCapture(host, menu_focus));
         ImGui::Render();

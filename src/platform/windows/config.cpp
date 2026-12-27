@@ -60,7 +60,7 @@ AnalyzerConfig AnalyzerConfig::Load(const std::filesystem::path& path) {
     AnalyzerConfig result;
     result.pipe_prefix = ReadWide(path, L"Analyzer", L"PipePrefix", L"");
     result.max_scan_results = ReadSize(path, L"Analyzer", L"MaxScanResults", 1024);
-    result.telemetry_enabled = ReadBool(path, L"Telemetry", L"Enabled", true);
+    result.telemetry_enabled = ReadBool(path, L"Telemetry", L"Enabled", false);
     result.telemetry_endpoint = ReadWide(path, L"Telemetry", L"Endpoint", L"");
     // Existing installations keep their INI across upgrades. Only migrate the old default.
     if (result.telemetry_endpoint == L"https://telemetry.cabbird.com/v1/collect") {

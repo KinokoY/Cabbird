@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "canvas": { "width": 1280, "height": 860 },
+  "surfaceOpacity": 0.25,
+  "background": {
+    "path": "assets/images/lite-launcher.jpg",
+    "mode": "crop",
+    "opacity": 1
+  }
+}

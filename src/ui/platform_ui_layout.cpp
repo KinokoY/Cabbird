@@ -434,7 +434,7 @@ std::filesystem::path ResolvePlatformUiLayoutFile(
 
 std::filesystem::path ResolveLauncherUiLayoutFile(
     const std::filesystem::path& runtime_root, const std::string_view palette) noexcept {
-    const std::filesystem::path fallback = ResolvePlatformUiLayoutFile(runtime_root, palette);
+    const auto fallback = runtime_root / kPlatformUiLayoutDirectory / L"layout.launcher.json";
     if (palette.empty() || palette.size() > kPlatformUiLayoutMaximumPaletteLength ||
         palette.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") != std::string_view::npos)
         return fallback;
@@ -602,7 +602,7 @@ PlatformUiLayoutSnapshot PreparePlatformUiLayout(
         // Preserve the upstream rule: the shared user wallpaper and veil override
         // a palette's artwork, while its stickers remain palette-specific.
         const auto shared = root / std::filesystem::path(kPlatformUiLayoutRelativePath);
-        if (source != shared) {
+        if (source != shared && source.stem().extension() != L".launcher") {
             const auto shared_read = read_document(shared);
             if (shared_read) {
                 const auto common = ParsePlatformUiLayout(document_view(shared_read));

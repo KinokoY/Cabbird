@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -51,11 +52,11 @@ std::filesystem::path ExecutableDirectory() {
  * letters, which sidesteps the fact that a WIN32-subsystem process has no argv without pulling in
  * the CRT's parser.  Kept as-is: the parse is part of the tool's behaviour, and a mismatch here
  * would silently select the wrong theme rather than fail. */
-std::string PreviewPaletteArgument() {
+std::optional<cabbird::CabbirdUiPalette> PreviewPaletteArgument() {
     const std::wstring command_line = GetCommandLineW();
     constexpr std::wstring_view prefix = L"--palette=";
     const std::size_t start = command_line.find(prefix);
-    if (start == std::wstring::npos) return "naiwa";
+    if (start == std::wstring::npos) return std::nullopt;
     const std::size_t value_start = start + prefix.size();
     const std::size_t value_end = command_line.find_first_of(L" \t\r\n", value_start);
     const std::wstring value = command_line.substr(
@@ -69,7 +70,8 @@ std::string PreviewPaletteArgument() {
             result.push_back(static_cast<char>(character));
         }
     }
-    return result.empty() ? "naiwa" : result;
+    if (result.empty()) return std::nullopt;
+    return cabbird::ParseCabbirdUiPalette(result);
 }
 
 /* Cabbird addition; see the header comment.  Returns 0 when --frames is absent, meaning "run
@@ -95,8 +97,7 @@ int PreviewFrameLimit() {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    const auto palette = cabbird::ParseCabbirdUiPalette(PreviewPaletteArgument());
-    cabbird::SetCabbirdUiPalette(palette);
+    const auto palette = PreviewPaletteArgument();
     const auto root = ExecutableDirectory() / L"Cabbird";
     auto config = cabbird::AnalyzerConfig::Load(root / L"cabbird.ini");
     const auto locale = cabbird::ResolveUserLocale(config.platform_language);
@@ -137,17 +138,22 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     std::filesystem::create_directories(root / L"config");
     auto settings = std::make_shared<cabbird::PlatformSettingsStore>(root);
     static_cast<void>(settings->Start());
-    diagnostics.settings_snapshot = [settings] {
-        return settings->Snapshot();
+    // The host refreshes its palette from this snapshot every frame. Keep the
+    // command-line override local to the preview until the user saves a draft.
+    const auto initial = settings->Snapshot();
+    diagnostics.settings_snapshot = [settings, palette, revision = initial.revision] {
+        auto snapshot = settings->Snapshot();
+        if (palette && snapshot.revision == revision) snapshot.values.interface_palette = *palette;
+        return snapshot;
     };
-    diagnostics.settings_apply = [settings](const cabbird::PlatformSettingsApplyRequest& request) {
+    diagnostics.settings_apply = [settings, palette, revision = initial.revision,
+            original = initial.values.interface_palette](cabbird::PlatformSettingsApplyRequest request) {
+        if (request.expected_revision == revision && palette == request.values.interface_palette)
+            request.values.interface_palette = original;
         return settings->Apply(request);
     };
     diagnostics.settings_record_route = [settings](const std::string_view route) {
         return settings->RecordLastRoute(route);
-    };
-    diagnostics.settings_record_notice_scroll = [settings](const std::uint32_t version) {
-        return settings->RecordNoticeScrollCompletion(version);
     };
 
     cabbird::RunPlatform(root, config, {}, {}, {}, std::move(diagnostics), plugins);

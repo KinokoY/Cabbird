@@ -31,63 +31,6 @@ constexpr CabbirdUiColor Color(
 }
 
 /* Field order matches CabbirdUiThemeColors exactly. */
-constexpr CabbirdUiThemeColors kMoss{
-    Color(0.949f, 0.957f, 0.965f), Color(0.451f, 0.490f, 0.533f),
-    Color(0.078f, 0.090f, 0.102f), Color(0.106f, 0.125f, 0.145f),
-    Color(0.137f, 0.165f, 0.192f), Color(0.204f, 0.235f, 0.271f),
-    Color(0.106f, 0.125f, 0.145f), Color(0.137f, 0.165f, 0.192f),
-    Color(0.150f, 0.180f, 0.208f), Color(0.106f, 0.125f, 0.145f),
-    Color(0.137f, 0.165f, 0.192f), Color(0.180f, 0.260f, 0.255f),
-    Color(0.345f, 0.718f, 0.647f), Color(0.415f, 0.773f, 0.706f),
-    Color(0.290f, 0.635f, 0.570f), Color(0.345f, 0.718f, 0.647f, 0.16f),
-    Color(0.380f, 0.788f, 0.545f), Color(0.882f, 0.675f, 0.322f),
-    Color(0.898f, 0.435f, 0.447f), Color(0.431f, 0.659f, 0.996f),
-    Color(0.063f, 0.129f, 0.122f), Color(0.063f, 0.075f, 0.090f),
-    Color(0.086f, 0.102f, 0.118f), Color(0.090f, 0.106f, 0.122f),
-    Color(0.118f, 0.141f, 0.165f), Color(0.125f, 0.149f, 0.173f),
-    Color(0.094f, 0.114f, 0.133f), Color(0.298f, 0.337f, 0.380f),
-    Color(0.851f, 0.973f, 0.945f), Color(0.125f, 0.149f, 0.173f),
-    Color(0.306f, 0.349f, 0.396f), Color(0.118f, 0.141f, 0.165f, 0.98f),
-};
-
-constexpr CabbirdUiThemeColors kAurora{
-    Color(0.925f, 0.957f, 1.000f), Color(0.560f, 0.650f, 0.760f),
-    Color(0.055f, 0.078f, 0.130f), Color(0.075f, 0.106f, 0.170f),
-    Color(0.110f, 0.150f, 0.230f), Color(0.200f, 0.290f, 0.420f),
-    Color(0.075f, 0.106f, 0.170f), Color(0.110f, 0.150f, 0.230f),
-    Color(0.130f, 0.200f, 0.300f), Color(0.075f, 0.106f, 0.170f),
-    Color(0.110f, 0.150f, 0.230f), Color(0.100f, 0.300f, 0.400f),
-    Color(0.380f, 0.780f, 0.960f), Color(0.550f, 0.860f, 1.000f),
-    Color(0.250f, 0.640f, 0.900f), Color(0.380f, 0.780f, 0.960f, 0.16f),
-    Color(0.350f, 0.880f, 0.780f), Color(0.980f, 0.750f, 0.250f),
-    Color(0.980f, 0.420f, 0.520f), Color(0.550f, 0.700f, 1.000f),
-    Color(0.030f, 0.100f, 0.160f), Color(0.035f, 0.055f, 0.100f),
-    Color(0.060f, 0.090f, 0.150f), Color(0.080f, 0.120f, 0.190f),
-    Color(0.100f, 0.140f, 0.220f), Color(0.120f, 0.180f, 0.270f),
-    Color(0.080f, 0.120f, 0.180f), Color(0.290f, 0.400f, 0.530f),
-    Color(0.900f, 0.980f, 1.000f), Color(0.100f, 0.140f, 0.220f),
-    Color(0.300f, 0.420f, 0.580f), Color(0.070f, 0.110f, 0.170f, 0.98f),
-};
-
-constexpr CabbirdUiThemeColors kEmber{
-    Color(1.000f, 0.950f, 0.910f), Color(0.710f, 0.630f, 0.580f),
-    Color(0.090f, 0.065f, 0.050f), Color(0.140f, 0.090f, 0.070f),
-    Color(0.210f, 0.130f, 0.100f), Color(0.320f, 0.220f, 0.170f),
-    Color(0.140f, 0.090f, 0.070f), Color(0.210f, 0.130f, 0.100f),
-    Color(0.250f, 0.150f, 0.110f), Color(0.140f, 0.090f, 0.070f),
-    Color(0.210f, 0.130f, 0.100f), Color(0.360f, 0.190f, 0.130f),
-    Color(0.940f, 0.480f, 0.320f), Color(1.000f, 0.620f, 0.450f),
-    Color(0.780f, 0.300f, 0.200f), Color(0.940f, 0.480f, 0.320f, 0.16f),
-    Color(0.400f, 0.820f, 0.630f), Color(0.960f, 0.730f, 0.350f),
-    Color(1.000f, 0.400f, 0.380f), Color(0.550f, 0.700f, 0.930f),
-    Color(0.170f, 0.060f, 0.030f), Color(0.065f, 0.045f, 0.035f),
-    Color(0.120f, 0.075f, 0.060f), Color(0.160f, 0.100f, 0.080f),
-    Color(0.190f, 0.120f, 0.095f), Color(0.230f, 0.140f, 0.105f),
-    Color(0.150f, 0.090f, 0.070f), Color(0.430f, 0.300f, 0.240f),
-    Color(0.990f, 0.910f, 0.860f), Color(0.170f, 0.110f, 0.085f),
-    Color(0.450f, 0.300f, 0.230f), Color(0.150f, 0.095f, 0.075f, 0.98f),
-};
-
 constexpr CabbirdUiThemeColors kPaper{
     Color(0.110f, 0.160f, 0.230f), Color(0.350f, 0.420f, 0.510f),
     Color(0.940f, 0.960f, 0.980f), Color(1.000f, 1.000f, 1.000f),
@@ -126,26 +69,6 @@ constexpr CabbirdUiThemeColors kCabbirdHub{
     Color(0.106f, 0.106f, 0.106f), Color(0.350f, 0.350f, 0.350f),
     Color(1.000f, 0.930f, 0.800f), Color(0.161f, 0.161f, 0.161f),
     Color(0.350f, 0.350f, 0.350f), Color(0.161f, 0.161f, 0.161f, 0.98f),
-};
-
-// Anomaly's Naiwa palette: cream #ffeeba, yellow #fcce44 and dark cocoa text.
-constexpr CabbirdUiThemeColors kNaiwa{
-    Color(0.290f, 0.227f, 0.071f), Color(0.541f, 0.455f, 0.251f),
-    Color(1.000f, 0.933f, 0.729f), Color(1.000f, 0.965f, 0.847f),
-    Color(1.000f, 0.973f, 0.886f), Color(0.863f, 0.725f, 0.392f),
-    Color(1.000f, 0.965f, 0.847f), Color(1.000f, 0.925f, 0.690f),
-    Color(1.000f, 0.901f, 0.593f), Color(1.000f, 0.937f, 0.769f),
-    Color(1.000f, 0.890f, 0.564f), Color(1.000f, 0.855f, 0.418f),
-    Color(0.988f, 0.808f, 0.267f), Color(1.000f, 0.867f, 0.431f),
-    Color(0.910f, 0.706f, 0.141f), Color(0.988f, 0.808f, 0.267f, 0.16f),
-    Color(0.298f, 0.686f, 0.416f), Color(0.910f, 0.569f, 0.165f),
-    Color(0.851f, 0.325f, 0.310f), Color(0.290f, 0.565f, 0.851f),
-    Color(0.227f, 0.173f, 0.031f), Color(1.000f, 0.890f, 0.627f),
-    Color(1.000f, 0.910f, 0.682f), Color(1.000f, 0.945f, 0.788f),
-    Color(1.000f, 0.965f, 0.847f), Color(0.929f, 0.891f, 0.769f),
-    Color(0.941f, 0.863f, 0.682f), Color(0.863f, 0.725f, 0.392f),
-    Color(0.290f, 0.227f, 0.071f), Color(1.000f, 0.965f, 0.847f),
-    Color(0.863f, 0.725f, 0.392f), Color(1.000f, 0.973f, 0.886f, 0.98f),
 };
 
 constexpr CabbirdUiColor MixColor(
@@ -201,22 +124,18 @@ CabbirdUiThemeColors BuildCustomTheme(const CabbirdUiCustomColors& colors) noexc
 
 CabbirdUiCustomColors g_custom_colors;
 CabbirdUiThemeColors g_custom_theme = BuildCustomTheme(g_custom_colors);
-std::atomic<CabbirdUiPalette> g_palette{CabbirdUiPalette::Naiwa};
+std::atomic<CabbirdUiPalette> g_palette{CabbirdUiPalette::Paper};
 std::atomic<float> g_surface_alpha{1.0f};
-CabbirdUiThemeColors g_surface_theme = kNaiwa;
+CabbirdUiThemeColors g_surface_theme = kPaper;
 std::filesystem::path g_runtime_root;
 
 const CabbirdUiThemeColors& BaseTheme() noexcept {
     switch (g_palette.load(std::memory_order_relaxed)) {
-        case CabbirdUiPalette::Aurora: return kAurora;
-        case CabbirdUiPalette::Ember: return kEmber;
         case CabbirdUiPalette::Paper: return kPaper;
         case CabbirdUiPalette::Custom: return g_custom_theme;
-        case CabbirdUiPalette::Moss: return kMoss;
         case CabbirdUiPalette::CabbirdHub: return kCabbirdHub;
-        case CabbirdUiPalette::Naiwa: return kNaiwa;
     }
-    return kNaiwa;
+    return kPaper;
 }
 
 void RefreshSurfaceTheme() noexcept {
@@ -270,7 +189,6 @@ constexpr float kFontSizePixels = 13.0f;
 constexpr std::array kFontBakeScales{1.00f, 1.25f, 1.50f, 1.75f, 2.00f};
 std::vector<float> g_font_bake_scales{kFontBakeScales.begin(), kFontBakeScales.end()};
 const std::string kFontNamePrefix{CABBIRD_TEXT("Cabbird host ")};
-const std::string kCabbirdHubPaletteName{CABBIRD_TEXT("cabbirdhub")};
 
 const std::vector<unsigned char>* CachedFontBytes(
     const std::filesystem::path& path, const bool allow_read = false) noexcept {
@@ -418,28 +336,15 @@ CabbirdUiColor CabbirdUiSurfaceColor() noexcept {
 }
 
 CabbirdUiPalette ParseCabbirdUiPalette(const std::string_view value) noexcept {
-    // Unknown or removed preset names use Naiwa; other settings remain intact.
-    if (value == "moss") return CabbirdUiPalette::Moss;
-    if (value == "aurora") return CabbirdUiPalette::Aurora;
-    if (value == "ember") return CabbirdUiPalette::Ember;
-    if (value == "paper") return CabbirdUiPalette::Paper;
-    if (value == kCabbirdHubPaletteName) return CabbirdUiPalette::CabbirdHub;
-    if (value == "custom") return CabbirdUiPalette::Custom;
-    if (value == "naiwa") return CabbirdUiPalette::Naiwa;
-    return CabbirdUiPalette::Naiwa;
+    for (const auto& option : kCabbirdUiPalettes)
+        if (option.name == value) return option.palette;
+    return kCabbirdUiPalettes.front().palette;
 }
 
 std::string_view ToString(const CabbirdUiPalette palette) noexcept {
-    switch (palette) {
-        case CabbirdUiPalette::Moss: return "moss";
-        case CabbirdUiPalette::Aurora: return "aurora";
-        case CabbirdUiPalette::Ember: return "ember";
-        case CabbirdUiPalette::Paper: return "paper";
-        case CabbirdUiPalette::Custom: return "custom";
-        case CabbirdUiPalette::CabbirdHub: return kCabbirdHubPaletteName;
-        case CabbirdUiPalette::Naiwa: return "naiwa";
-    }
-    return "naiwa";
+    for (const auto& option : kCabbirdUiPalettes)
+        if (option.palette == palette) return option.name;
+    return kCabbirdUiPalettes.front().name;
 }
 
 void SetCabbirdUiRuntimeRoot(std::filesystem::path root) noexcept {

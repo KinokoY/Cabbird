@@ -1,81 +1,43 @@
-# 快速上手
+# 轻量版快速上手
 
-> [!NOTE]
-> 本仓库**不启动游戏、不注入游戏**。下面第 4 步起都发生在你自己的机器上，
-> 属于用户实机操作；仓库只能保证「怎么点」与源码一致，不能保证「点了以后游戏里一定怎样」。
+## 1. 准备运行包
 
-## 0. 先看清楚你手上有什么
+将轻量版解压到独立目录，保留 `CabbirdLauncher.exe` 和同级的 `Cabbird` 文件夹，避免覆盖其他版本的插件和设置。只有源码时，请从 [lite 分支](https://github.com/KinokoY/Cabbird/tree/lite) 按[构建说明](../developer-guide/building.md)运行 `build.cmd`。
 
-| 你手上的东西 | 从哪来 |
-|---|---|
-| `CabbirdLauncher.exe` + `Cabbird\` 目录 | `build.cmd` 产出的 `.build\windows-vs2022\game-package`（见[安装与部署](installation.md)） |
-| 只有构建树、没有运行包 | 先按[从源码构建](../developer-guide/building.md)跑一次 `build.cmd` |
+> [!WARNING]
+> Cabbird 是第三方工具，使用可能违反游戏用户协议并导致账号处罚。请先阅读[使用须知](../../notices/first-run.zh-CN.md)。
 
-## 1. 不碰游戏先看一眼界面（推荐）
+## 2. 打开启动器
 
-`cabbird-platform-preview.exe` 在**普通窗口**里跑完整的宿主界面：ini、locale、i18n 目录、
-`PluginManager`、插件发现、设置存储、主题、外壳、导航、每一条路由——**没有游戏、没有注入、
-没有目标进程**（源码头注释：`apps/render_fixture/platform_preview.cpp`）。
+双击 `CabbirdLauncher.exe`，按系统提示授予管理员权限。
 
-```powershell
-# 构建树里
-.\.build\windows-vs2022\RelWithDebInfo\cabbird-platform-preview.exe
-# 渲染 30 帧后自动退出（用于无人值守回归）
-.\.build\windows-vs2022\RelWithDebInfo\cabbird-platform-preview.exe --frames=30
-# 换一套配色
-.\.build\windows-vs2022\RelWithDebInfo\cabbird-platform-preview.exe --palette=cabbirdhub
-```
-
-它证明的是**启动路径能跑通**，不证明像素与上游一致。
-
-## 2. 启动启动器
-
-双击 `CabbirdLauncher.exe`。它需要管理员权限（未提权时它会用 `runas` 重新拉起自己）。
+在 **设置 → 外观** 选择 **浅色**（默认）、**深色** 或 **自定义**。游戏内 **设置 → 界面** 共用同一套配色和自定义颜色，任一端保存后，另一端下次打开时生效。两端的背景独立，启动器默认可见度 75%，游戏内默认 25%。游戏内默认缩放 150%，窗口不透明度 100%。
 
 ## 3. 启动游戏
 
-1. `选择游戏目录` → 选包含 `AzurPromilia.exe` 的目录；
-2. `直接启动游戏` 默认开启；需要通过官方启动器更新或启动时，关闭此项并选择官方启动器；
-3. 确认游戏已退出，点 `启动并附加`；
-4. Cabbird 会等待新游戏进程并加载 Core；若关闭了 `直接启动游戏`，需在官方启动器中启动游戏。
+1. 点击 **选择游戏目录**，选择包含 `AzurPromilia.exe` 的目录。
+2. **直接启动游戏** 默认开启。若要通过官方启动器进入，请关闭此项并选择官方启动器。
+3. 确认游戏已退出，点击 **启动并附加**。若关闭了 **直接启动游戏**，请在官方启动器中启动游戏。
 
 ## 4. 打开游戏内界面
 
-每次启动 Cabbird 都会自动弹出使用须知，首次启动需向下滚动阅读完正文，之后每次在底部完成三选一确认并点击“同意并继续”即可进入界面。
-确认前不能用主窗口快捷键、隐藏全部快捷键或关闭按钮跳过，也没有永久关闭选项。
-
-默认切换键是 **`Insert`**（`config/cabbird.ini` 的 `[Platform] ToggleKey=45`，Win32 虚拟键码）。
+轻量版默认折叠主窗口，按 **`Insert`** 展开（`Cabbird/cabbird.ini` 的 `[Platform] ToggleKey=45`，Win32 虚拟键码）。
 也可以在启动器的 `设置 → 主窗口快捷键` 里改，改动会写回 `cabbird.ini`。
-`Delete` 隐藏全部 Cabbird UI，再按一次恢复；它不关闭插件或改变各窗口的开合状态。
+`Delete` 隐藏全部 Cabbird 界面，再按一次恢复。插件会继续运行。
 
-界面有三个导航入口：
+## 5. 启用插件
 
-| 路由 | 用途 |
-|---|---|
-| **插件** | 已安装 / 可用 / 更新 / 第三方插件四个页签，启用、停用、重载、卸载 |
-| **诊断** | 概览（含游戏运行时与 Profile） / 插件性能 / 日志 / 开发者 |
-| **设置** | 界面、输入、插件、更新、诊断、高级、关于、第三方插件 |
+点击 **插件**，找到需要的插件并打开开关。轻量版只包含[七个内建插件](../../README.md#轻量版功能)，默认关闭。启用状态保存在 `Cabbird/config/plugin-enablement.json`。
 
-## 5. 启用第一个插件
+例如，启用 **后台静音** 后切到其他窗口，游戏声音应静音，切回游戏后应恢复。若插件未能运行，可在 **诊断** 查看原因。分享日志前请先检查并清除敏感信息。
 
-1. 打开 **插件 → 已安装**；
-2. 选中一个插件（例如 `Player Coordinates`），点 **启用**；
-3. 启用状态会写进 `Cabbird\config\plugin-enablement.json`，宿主带文件监听，**改动会被热加载**；
-4. 插件窗口出现后，`Player Coordinates` 会显示玩家坐标；服务不可用时它显示 `--`，而不是原点。
+## 6. 离线预览（可选）
 
-哪些插件依赖什么、哪些会降级，见[内建插件](built-in-plugins.md)。
+开发者可运行 `build.cmd fixtures` 构建独立预览，在普通窗口中检查管理界面。以下命令渲染 30 帧后退出，预览不会连接游戏。
 
-## 6. 确认「到底有没有生效」
-
-不要凭感觉。可用的判据：
-
-- **插件状态**：`插件 → 已安装` 里那一行显示 `运行中` / `已加载` / `已禁用` / `故障` /
-  `已隔离` / `等待服务` / `包已拒绝` / `依赖阻塞` / `不兼容`；
-- **插件自己的计数**：多数插件窗口里有 `calls` / `scaled` / 上次生效值之类的计数；
-- **诊断 → 插件性能**：每个回调的耗时与预算（Update 2 ms / Draw 4 ms）；
-- **开发者模式**：`设置 → 高级 → 开发者模式` 打开后，`诊断 → 开发者` 会显示 capability 授予、
-  服务版本、资源账本、IPC 端点、Unity Profile 原始 JSON；
-- **日志**：`Cabbird\cabbird-runtime.log` 与 `Cabbird\cabbird-platform.log`。
+```powershell
+.\.build\windows-vs2022\RelWithDebInfo\cabbird-platform-preview.exe --frames=30
+```
 
 ## 7. 下一步
 

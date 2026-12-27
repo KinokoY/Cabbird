@@ -1,6 +1,6 @@
 # Before You Start
 
-Read and accept these notes each time Cabbird starts; plugin features stay locked until you confirm.
+Review the risks and privacy settings before using [Cabbird Lite](https://github.com/KinokoY/Cabbird/tree/lite).
 
 ## Free and Open Source
 
@@ -18,7 +18,7 @@ Read and accept these notes each time Cabbird starts; plugin features stay locke
 >
 > **Understand and accept the risks before using this tool.**
 
-## Official Links
+## Upstream Project
 
 - Website: [https://cabbird.com](https://cabbird.com)
 - Community: [https://discord.gg/tfeh8QQ9Vy](https://discord.gg/tfeh8QQ9Vy)
@@ -26,7 +26,7 @@ Read and accept these notes each time Cabbird starts; plugin features stay locke
 
 ## Data and Privacy
 
-Cabbird enables basic usage statistics by default, solely to collect anonymous counts of daily active users, daily users per plugin, and Chinese/English language distribution. No log files are uploaded.
+Cabbird Lite disables usage statistics by default. Remove sensitive information from logs before sharing them.
 
 ## When Something Breaks
 

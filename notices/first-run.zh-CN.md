@@ -1,6 +1,6 @@
 # 使用须知
 
-每次启动 Cabbird 均需阅读并同意以下说明，确认后才能使用插件功能
+使用 [Cabbird 轻量版](https://github.com/KinokoY/Cabbird/tree/lite) 前，请先了解以下风险和隐私设置
 
 ## 免费声明
 
@@ -18,7 +18,7 @@
 >
 > **请充分了解并自愿承担使用本工具可能带来的风险**
 
-## 官方渠道
+## 上游项目
 
 - 官网：[https://cabbird.com](https://cabbird.com)
 - 社群：[https://discord.gg/tfeh8QQ9Vy](https://discord.gg/tfeh8QQ9Vy)
@@ -26,7 +26,7 @@
 
 ## 数据与隐私
 
-Cabbird 默认启用基础使用统计，仅匿名统计软件日活、各插件每日使用人数及中英文用户分布，不上传任何日志文件
+轻量版默认关闭使用统计，分享日志前请先移除敏感信息
 
 ## 遇到问题
 

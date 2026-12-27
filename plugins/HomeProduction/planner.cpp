@@ -13,21 +13,22 @@ const T* FindById(const std::vector<T>& rows, int id) {
     return it == rows.end() ? nullptr : &*it;
 }
 
-bool ConditionsMet(const Rule& rule, const Stock& stock) {
-    if (rule.mode == Mode::Normal) return true;
-    if (rule.conditions.empty()) return rule.mode == Mode::Fill;
-    const auto matches = [&](const Condition& condition) {
-        const auto it = stock.find(condition.item);
-        if (it == stock.end()) return false; // Unknown items are distinct from known zero balances.
-        switch (condition.op) {
-        case Compare::Less: return it->second < condition.value;
-        case Compare::Greater: return it->second > condition.value;
-        case Compare::Equal: return it->second == condition.value;
+const Product* QueuedProduct(const Facility& facility, int id) {
+    const Product* byItem{};
+    for (const auto& recipe : facility.recipes) {
+        for (const auto& [grade, product] : recipe.products) {
+            if (product.id == id) return &product;
+            // A queue may expose the reward item only. Keep the largest yield
+            // from this facility in case neither product nor recipe ID matches.
+            if (id > 0 && product.item == id && (!byItem || product.per > byItem->per))
+                byItem = &product;
         }
-        return false;
-    };
-    return rule.any ? std::any_of(rule.conditions.begin(), rule.conditions.end(), matches)
-                    : std::all_of(rule.conditions.begin(), rule.conditions.end(), matches);
+    }
+    // Cooking queues can carry the recipe key instead of the graded product.
+    // All grades share one ceiling. For an unspecified grade reserve the largest yield.
+    const auto* recipe = FindById(facility.recipes, id);
+    if (!recipe || recipe->products.empty()) return byItem;
+    return &std::ranges::max_element(recipe->products, {}, [](const auto& row) { return row.second.per; })->second;
 }
 
 int AffordableUnits(const Rule& rule, const Order& order, const Stock& stock) {
@@ -42,7 +43,7 @@ int AffordableUnits(const Rule& rule, const Order& order, const Stock& stock) {
     for (const auto& [item, per] : costs) {
         const auto have = stock.find(item);
         const auto keep = rule.reserves.find(item);
-        const int reserve = keep == rule.reserves.end() ? 0 : keep->second;
+        const int reserve = rule.mode == Mode::Normal || keep == rule.reserves.end() ? 0 : keep->second;
         if (have == stock.end() || have->second <= reserve) return 0;
         units = std::min(units, static_cast<int>((have->second - reserve) / per));
     }
@@ -65,7 +66,7 @@ void SelectMaterials(const Recipe& recipe, const Rule& rule, const Stock& stock,
     const auto choice = rule.choices.find(ingredient.group);
     for (const auto& option : ingredient.options) {
         if (option.grade != 0 && option.grade != grade) continue;
-        if (choice != rule.choices.end() && choice->second != option.item) continue;
+        if (rule.mode == Mode::Conditional && choice != rule.choices.end() && choice->second != option.item) continue;
         candidate.materials.push_back(option);
         SelectMaterials(recipe, rule, stock, grade, candidate, best);
         candidate.materials.pop_back();
@@ -74,28 +75,32 @@ void SelectMaterials(const Recipe& recipe, const Rule& rule, const Stock& stock,
 }
 
 // Only a rule that placed no orders reports its stopping reason.
-Reason Schedule(const Facility* facility, const Rule& rule, int& fillSlots, Stock& stock, Plan& plan) {
+Reason Schedule(const Facility* facility, const Rule& rule, Stock& stock, OutputStock& output, Plan& plan) {
     if (!facility || facility->sites.empty()) return Reason::Missing;
     const auto* recipe = FindById(facility->recipes, rule.recipe);
     if (!recipe) return Reason::Missing;
     if (recipe->locked) return Reason::Locked;
-    const bool fill = rule.mode == Mode::Fill;
-    if (fillSlots < 0 || recipe->materials.empty() || recipe->products.empty()) return Reason::Unavailable;
-    if (fill && fillSlots == 0) return Reason::Full;
+    if (rule.needsReview) return Reason::Review;
+    if (recipe->materials.empty() || recipe->products.empty() ||
+        std::ranges::none_of(facility->sites, [](const Site& site) { return site.capacity > 0; }))
+        return Reason::Unavailable;
 
     Reason reason = Reason::Materials;
+    const bool conditional = rule.mode == Mode::Conditional;
+    const int grades = conditional ? rule.grades : Rule{}.grades;
     for (int i = 0; i <= 5; ++i) {
-        const int grade = rule.descending ? 5 - i : i;
-        if (grade && !(rule.grades & (1 << (grade - 1)))) continue;
+        const int grade = conditional && rule.descending ? 5 - i : i;
+        if (grade && !(grades & (1 << (grade - 1)))) continue;
         const auto product = recipe->products.find(grade);
         if (product == recipe->products.end()) continue;
         if (product->second.id <= 0 || product->second.limit <= 0) {
             reason = Reason::Unavailable;
             continue;
         }
-        Order candidate{facility->id, recipe->id, product->second.id, product->second.limit, recipe->cook, fill, {}};
+        Order candidate{facility->id, recipe->id, product->second, product->second.limit, recipe->cook, {}};
         for (;;) {
-            if (!ConditionsMet(rule, stock)) return Reason::Condition;
+            candidate.units = output.Limit(rule, *recipe, candidate, reason);
+            if (candidate.units == 0) break;
             Order best;
             SelectMaterials(*recipe, rule, stock, grade, candidate, best);
             if (!best.units) break;
@@ -104,8 +109,8 @@ Reason Schedule(const Facility* facility, const Rule& rule, int& fillSlots, Stoc
                 break;
             }
             for (const auto& item : best.materials) stock.at(item.item) -= item.per * best.units;
+            output.Reserve(best);
             plan.orders.push_back(std::move(best));
-            if (fill && --fillSlots == 0) return Reason::Full;
         }
     }
     return reason;
@@ -114,42 +119,65 @@ Reason Schedule(const Facility* facility, const Rule& rule, int& fillSlots, Stoc
 } // namespace
 
 int AllowedUnits(const Rule& rule, const Order& order, const Stock& stock) {
-    if (!ConditionsMet(rule, stock)) return 0;
     const auto units = AffordableUnits(rule, order, stock);
     return units >= rule.minimum ? units : 0;
+}
+
+OutputStock::OutputStock(const Snapshot& snapshot) : bag_(snapshot.stock) {
+    for (const auto& facility : snapshot.facilities) {
+        for (const auto& site : facility.sites) {
+            for (const auto& slot : site.queue) {
+                if (const auto* product = QueuedProduct(facility, slot.product))
+                    incoming_[product->item] += slot.units * product->per;
+            }
+        }
+    }
+}
+
+std::int64_t OutputStock::Count(const Recipe& recipe) const {
+    std::int64_t total{};
+    for (auto it = recipe.products.begin(); it != recipe.products.end(); ++it) {
+        const int item = it->second.item;
+        const auto found = bag_.find(item);
+        if (item <= 0 || found == bag_.end()) return -1;
+        // Different production grades can award the same inventory item.
+        if (std::any_of(recipe.products.begin(), it, [item](const auto& entry) { return entry.second.item == item; }))
+            continue;
+        total += found->second;
+        if (const auto pending = incoming_.find(item); pending != incoming_.end()) total += pending->second;
+    }
+    return total;
+}
+
+int OutputStock::Limit(const Rule& rule, const Recipe& recipe, const Order& order, Reason& reason) const {
+    if (rule.mode == Mode::Normal || !rule.maximum) return order.units;
+    const auto have = Count(recipe);
+    if (have < 0 || order.product.per <= 0) {
+        reason = Reason::Unavailable;
+        return 0;
+    }
+    const auto room = (rule.maximum - have) / order.product.per;
+    if (room < rule.minimum) {
+        reason = room <= 0 ? Reason::Maximum : Reason::Minimum;
+        return 0;
+    }
+    return std::min(order.units, static_cast<int>(room));
+}
+
+void OutputStock::Reserve(const Order& order) {
+    incoming_[order.product.item] += std::int64_t{order.units} * order.product.per;
 }
 
 Plan BuildPlan(const Settings& settings, const Snapshot& snapshot) {
     Plan plan;
     Stock stock = snapshot.stock;
-    std::map<int, int> fillSlots;
-    // Reserve every facility's regular orders before any facility can spend stock on fillers.
-    for (bool fill : {false, true}) {
-        for (const auto& group : settings.facilities) {
-            const auto* facility = FindById(snapshot.facilities, group.id);
-            int& slots = fillSlots[group.id];
-            int capacity = 0;
-            std::size_t occupied = 0;
-            if (!fill && facility) {
-                for (const auto& site : facility->sites) {
-                    capacity += site.capacity;
-                    occupied += site.queue.size();
-                }
-                if (capacity <= 0) slots = -1;
-            }
-            const auto start = plan.orders.size();
-            for (const auto& rule : group.rules) {
-                if ((rule.mode == Mode::Fill) != fill) continue;
-                const auto before = plan.orders.size();
-                const auto reason = Schedule(facility, rule, slots, stock, plan);
-                if (before == plan.orders.size()) plan.skipped.push_back({group.id, rule.recipe, reason});
-            }
-            if (!fill && capacity > 0) {
-                // With no regular orders, allow a single batch even if all sites are busy at startup.
-                const auto regular = plan.orders.size() - start;
-                const int used = static_cast<int>((occupied + regular) % capacity);
-                slots = regular && !used ? 0 : capacity - used;
-            }
+    OutputStock output(snapshot);
+    for (const auto& group : settings.facilities) {
+        const auto* facility = FindById(snapshot.facilities, group.id);
+        for (const auto& rule : group.rules) {
+            const auto before = plan.orders.size();
+            const auto reason = Schedule(facility, rule, stock, output, plan);
+            if (before == plan.orders.size()) plan.skipped.push_back({group.id, rule.recipe, reason});
         }
     }
     return plan;

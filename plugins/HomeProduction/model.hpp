@@ -7,14 +7,7 @@
 
 namespace cabbird::plugins::production {
 
-enum class Mode { Normal, Conditional, Fill };
-enum class Compare { Less, Greater, Equal };
-struct Condition {
-    int item{};
-    Compare op{Compare::Less};
-    int value{};
-    bool operator==(const Condition&) const = default;
-};
+enum class Mode { Normal, Conditional };
 struct Rule {
     int recipe{};
     int minimum{1};
@@ -23,8 +16,8 @@ struct Rule {
     std::map<int, int> reserves; // item id -> keep at least this many
     std::map<int, int> choices;  // optional material group -> preferred item, absent = automatic
     Mode mode{Mode::Normal};
-    bool any{true};
-    std::vector<Condition> conditions;
+    int maximum{}; // Primary output stock across grades. Zero means no ceiling.
+    bool needsReview{}; // An old predicate or filler cannot safely become an unlimited rule.
     bool operator==(const Rule&) const = default;
 };
 struct FacilityRules {
@@ -49,6 +42,7 @@ struct Ingredient {
 };
 struct Product {
     int id{}, limit{};
+    int item{}, per{}; // Primary inventory reward and amount per production unit.
 };
 struct Recipe {
     int id{};
@@ -57,12 +51,16 @@ struct Recipe {
     std::vector<Ingredient> materials;
     std::map<int, Product> products; // grade -> product; key 0 for ordinary recipes
 };
+struct Slot {
+    int product{};
+    std::int64_t units{}; // Remaining plus completed, uncollected units.
+};
 struct Site {
     std::uint32_t guid{};
     int capacity{}, remaining{}, done{};
     bool ready{};
     double seconds{};
-    std::vector<int> queue; // product ids, one per occupied slot
+    std::vector<Slot> queue;
 };
 struct Facility {
     int id{};
@@ -77,11 +75,13 @@ struct Snapshot {
     std::string diagnostic; // First unavailable catalog entry, for the host log only.
 };
 struct Order {
-    int facility{}, recipe{}, product{}, units{};
-    bool cook{}, fill{};
+    int facility{}, recipe{};
+    Product product;
+    int units{};
+    bool cook{};
     std::vector<Option> materials;
 };
-enum class Reason { Missing, Locked, Condition, Materials, Minimum, Full, Unavailable };
+enum class Reason { Missing, Locked, Maximum, Materials, Minimum, Review, Unavailable };
 struct Skipped {
     int facility{}, recipe{};
     Reason reason{};
@@ -91,11 +91,18 @@ struct Plan {
     std::vector<Skipped> skipped;
 };
 enum class Phase { Idle, Collecting, Running, Finished, Interrupted, Unconfirmed, Unavailable };
+enum class FailureKind { Order, Collection, Missing };
+struct Failure {
+    FailureKind kind{};
+    int recipe{}, units{};
+};
 struct View {
     Snapshot snapshot;
     Plan plan;
     Phase phase{Phase::Idle};
     std::map<std::pair<int, int>, int> sent; // (facility, recipe) -> confirmed order count
+    std::map<int, Failure> paused; // Affected facility types, for this run only.
+    bool centerUnconfirmed{};
 };
 enum class Action { None, Refresh, Start, Stop };
 

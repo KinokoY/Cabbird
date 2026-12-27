@@ -96,12 +96,6 @@ PlatformInputCapturePolicy ParseCapturePolicy(const std::string_view value) noex
         : PlatformInputCapturePolicy::Automatic;
 }
 
-PlatformUpdateChannel ParseUpdateChannel(const std::string_view value) noexcept {
-    if (value == "preview") return PlatformUpdateChannel::Preview;
-    if (value == "nightly") return PlatformUpdateChannel::Nightly;
-    return PlatformUpdateChannel::Stable;
-}
-
 PlatformMinimumLogLevel ParseLogLevel(const std::string_view value) noexcept {
     if (value == "trace") return PlatformMinimumLogLevel::Trace;
     if (value == "debug") return PlatformMinimumLogLevel::Debug;
@@ -161,9 +155,6 @@ nlohmann::json Serialize(
             {"input.hide_all_toggle", values.input_hide_all_toggle},
             {"input.capture_policy", PlatformInputCapturePolicyName(values.input_capture_policy)},
             {"input.gamepad_navigation", values.input_gamepad_navigation},
-            {"updates.channel", PlatformUpdateChannelName(values.updates_channel)},
-            {"updates.automatic_check", values.updates_automatic_check},
-            {"updates.include_disabled", values.updates_include_disabled},
             {"diagnostics.log_level", PlatformMinimumLogLevelName(values.diagnostics_log_level)},
             {"diagnostics.ring_capacity", values.diagnostics_ring_capacity},
             {"advanced.developer_mode", values.advanced_developer_mode},
@@ -245,15 +236,6 @@ std::string_view PlatformInputCapturePolicyName(
     return "automatic";
 }
 
-std::string_view PlatformUpdateChannelName(const PlatformUpdateChannel value) noexcept {
-    switch (value) {
-    case PlatformUpdateChannel::Stable: return "stable";
-    case PlatformUpdateChannel::Preview: return "preview";
-    case PlatformUpdateChannel::Nightly: return "nightly";
-    }
-    return "stable";
-}
-
 std::string_view PlatformMinimumLogLevelName(
     const PlatformMinimumLogLevel value) noexcept {
     switch (value) {
@@ -312,11 +294,10 @@ public:
                     302, "platform settings document has an unsupported shape", &document);
             }
             const nlohmann::json& values = document.at("values");
-            // Schema 1 predates Naiwa. Switch existing installations once, then
-            // honor any palette the user chooses in the current schema.
+            // Older settings use the default palette on migration.
             if (schema_version == kSettingsSchemaVersion) {
                 snapshot_.values.interface_palette = unitymem::ParseCabbirdUiPalette(
-                    values.value("interface.palette", std::string{"naiwa"}));
+                    values.value("interface.palette", std::string{}));
             }
             ReadColorValue(values, "interface.custom_accent",
                 snapshot_.values.interface_custom_colors.accent);
@@ -358,16 +339,12 @@ public:
                 ReadValue(values, "input.hide_all_toggle", snapshot_.values.input_hide_all_toggle);
             }
             ReadValue(values, "input.gamepad_navigation", snapshot_.values.input_gamepad_navigation);
-            ReadValue(values, "updates.automatic_check", snapshot_.values.updates_automatic_check);
-            ReadValue(values, "updates.include_disabled", snapshot_.values.updates_include_disabled);
             ReadValue(values, "diagnostics.ring_capacity", snapshot_.values.diagnostics_ring_capacity);
             ReadValue(values, "advanced.developer_mode", snapshot_.values.advanced_developer_mode);
             ReadValue(values, "advanced.detailed_performance_diagnostics",
                 snapshot_.values.advanced_detailed_performance_diagnostics);
             snapshot_.values.input_capture_policy = ParseCapturePolicy(
                 values.value("input.capture_policy", std::string{"automatic"}));
-            snapshot_.values.updates_channel = ParseUpdateChannel(
-                values.value("updates.channel", std::string{"stable"}));
             snapshot_.values.diagnostics_log_level = ParseLogLevel(
                 values.value("diagnostics.log_level", std::string{"info"}));
             snapshot_.revision = (std::max)(
@@ -378,7 +355,7 @@ public:
             if (!errors.empty()) throw std::invalid_argument(errors.front().message);
             if (schema_version < kSettingsSchemaVersion) {
                 document["schemaVersion"] = kSettingsSchemaVersion;
-                document["values"]["interface.palette"] = "naiwa";
+                document["values"]["interface.palette"] = ToString(snapshot_.values.interface_palette);
                 document["revision"] = ++snapshot_.revision;
                 const std::string migrated = document.dump(2);
                 if (!storage_.WriteAtomic(kSettingsPath,

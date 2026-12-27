@@ -37,7 +37,6 @@ std::mutex g_external_url_mutex;
 std::optional<std::string> g_pending_external_url;
 ThreadLocalScalar<bool> g_apply_menu_state;
 ThreadLocalScalar<bool> g_frame_menus_collapsed;
-std::atomic<bool> g_plugin_draw_suppressed{};
 std::unordered_map<ImGuiID, bool> g_window_locks;
 
 struct HostUiWindowScope {
@@ -1615,7 +1614,6 @@ const CabbirdUiServiceV1* HostUiServiceTable() noexcept {
 }
 
 void SetHostUiMenusCollapsed(bool collapsed) noexcept {
-    if (collapsed && g_plugin_draw_suppressed.load()) return;
     g_menus_collapsed.store(collapsed);
     g_menu_state_pending.store(true);
 }
@@ -1623,7 +1621,6 @@ void SetHostUiMenusCollapsed(bool collapsed) noexcept {
 bool HostUiMenusCollapsed() noexcept { return g_menus_collapsed.load(); }
 
 void SetHostUiAllHidden(bool hidden) noexcept {
-    if (hidden && g_plugin_draw_suppressed.load()) return;
     g_all_hidden.store(hidden);
 }
 
@@ -1676,18 +1673,6 @@ void SetHostUiCurrentWindowLocked(const bool locked) noexcept {
     ImGuiWindow* const window = CurrentHostWindow();
     if (window == nullptr) return;
     g_window_locks[window->ID] = locked;
-}
-
-void SetHostUiPluginDrawSuppressed(const bool suppressed) noexcept {
-    const bool was_suppressed = g_plugin_draw_suppressed.exchange(suppressed);
-    if (suppressed && !was_suppressed) {
-        SetHostUiAllHidden(false);
-        SetHostUiMenusCollapsed(false);
-    }
-}
-
-bool HostUiPluginDrawSuppressed() noexcept {
-    return g_plugin_draw_suppressed.load();
 }
 
 void PrepareHostUiFrame() noexcept {

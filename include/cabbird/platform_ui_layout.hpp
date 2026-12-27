@@ -36,7 +36,7 @@ inline constexpr float kPlatformUiLayoutSurfaceOpacityMinimum = 0.0f;
 // The veil a layout gets when a wallpaper is turned on from the settings page.
 // It keeps the shell readable while still letting the picture through: a fully
 // opaque surface would hide the very image the user just chose.
-inline constexpr float kPlatformUiLayoutSurfaceOpacityDefault = 0.72f;
+inline constexpr float kPlatformUiLayoutSurfaceOpacityDefault = 0.75f;
 
 // Center keeps the whole image visible (uniform scale, letterboxed), Crop fills
 // the viewport and trims the overflow, Stretch fills the viewport and allows
@@ -146,11 +146,8 @@ struct PlatformUiLayoutSnapshot final {
 [[nodiscard]] std::filesystem::path ResolvePlatformUiLayoutFile(
     const std::filesystem::path& runtime_root, std::string_view palette) noexcept;
 
-// Picks the launcher's own layout file for one palette: config/themes/<palette>.launcher.json
-// when it exists, otherwise whatever ResolvePlatformUiLayoutFile returns. The launcher window
-// and the in-game shell are different sizes and different aspect ratios, so one normalized
-// layout cannot place a sticker correctly on both; a theme that wants to dress the launcher
-// writes this second file, and a theme that does not keeps sharing the in-game one.
+// Launcher layouts use <palette>.launcher.json or the common layout.launcher.json.
+// The in-game wallpaper and veil are independent of the launcher's artwork.
 [[nodiscard]] std::filesystem::path ResolveLauncherUiLayoutFile(
     const std::filesystem::path& runtime_root, std::string_view palette) noexcept;
 

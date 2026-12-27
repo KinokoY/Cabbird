@@ -1,6 +1,9 @@
 // Shared palette, typography and geometry for the host and public plugin UI.
 #pragma once
 
+#include "cabbird/i18n.hpp"
+
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -14,13 +17,22 @@ struct ImFont;
 namespace cabbird {
 
 enum class CabbirdUiPalette : std::uint8_t {
-    Moss,
-    Aurora,
-    Ember,
     Paper,
     CabbirdHub,
     Custom,
-    Naiwa,
+};
+
+struct CabbirdUiPaletteOption final {
+    CabbirdUiPalette palette;
+    std::string_view name;
+    MessageId label;
+};
+
+// Both selectors share their order, display names and persisted keys.
+inline constexpr std::array kCabbirdUiPalettes{
+    CabbirdUiPaletteOption{CabbirdUiPalette::Paper, "paper", MessageId::SettingsPaletteLight},
+    CabbirdUiPaletteOption{CabbirdUiPalette::CabbirdHub, "cabbirdhub", MessageId::SettingsPaletteDark},
+    CabbirdUiPaletteOption{CabbirdUiPalette::Custom, "custom", MessageId::SettingsPaletteCustom},
 };
 
 struct CabbirdUiColor final {
