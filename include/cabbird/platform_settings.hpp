@@ -40,7 +40,7 @@ struct PlatformSettingsValues final {
     std::uint32_t interface_opacity_percent{100};
     bool interface_reduced_motion{};
     bool interface_reduced_transparency{};
-    bool interface_remember_last_route{true};
+    bool interface_remember_last_route{};
     std::uint32_t interface_notice_scrolled_version{};
     std::uint32_t input_menu_toggle{0x2d};
     std::uint32_t input_hide_all_toggle{0x2e};

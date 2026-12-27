@@ -36,7 +36,7 @@ inline constexpr float kPlatformUiLayoutSurfaceOpacityMinimum = 0.0f;
 // The veil a layout gets when a wallpaper is turned on from the settings page.
 // It keeps the shell readable while still letting the picture through: a fully
 // opaque surface would hide the very image the user just chose.
-inline constexpr float kPlatformUiLayoutSurfaceOpacityDefault = 0.75f;
+inline constexpr float kPlatformUiLayoutSurfaceOpacityDefault = 0.25f;
 
 // Center keeps the whole image visible (uniform scale, letterboxed), Crop fills
 // the viewport and trims the overflow, Stretch fills the viewport and allows

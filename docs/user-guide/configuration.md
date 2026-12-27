@@ -20,7 +20,7 @@
 | 界面 | 默认布局 | 内置背景 | 默认可见度 |
 |---|---|---|---|
 | 启动器 | [`Cabbird/config/themes/layout.launcher.json`](../../config/themes/layout.launcher.json) | 雪跡梅香 | 75% |
-| 游戏内 | [`Cabbird/config/themes/layout.json`](../../config/themes/layout.json) | 旅途风花（长裙版） | 25% |
+| 游戏内 | [`Cabbird/config/themes/layout.json`](../../config/themes/layout.json) | 旅途风花（长裙版） | 75% |
 
 背景可见度控制壁纸的显示强度，窗口不透明度作用于整个游戏内界面。游戏内默认缩放 150%，窗口不透明度 100%。
 
@@ -42,7 +42,7 @@ Enabled=0
 
 [Platform]
 Enabled=1
-Visible=0
+Visible=1
 Embedded=1
 AttachToProcessWindow=1
 ToggleKey=45
@@ -170,4 +170,4 @@ Profile 没有绑定成功时，依赖它的 Unity 服务会按 `UNAVAILABLE` �
 `plugins/HomeProduction/locales/zh-CN.json`）。找不到对应语言的文案时回退到英文。
 
 在 **设置 → 界面** 可调整缩放（100% 至 200%）和窗口不透明度（10% 至 100%），每次调整 5 个百分点。
-也可以开启减少动效、降低透明效果或记住上次页面。
+进入游戏时默认展开 **插件** 页。要恢复上次打开的页面，可在 **设置 → 界面** 开启 **记住上次页面**。这里也能开启减少动效和降低透明效果。

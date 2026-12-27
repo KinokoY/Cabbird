@@ -36,7 +36,7 @@ struct AnalyzerConfig {
     bool telemetry_enabled{};
     std::wstring telemetry_endpoint;
     bool platform_enabled{true};
-    bool platform_visible{};
+    bool platform_visible{true};
     bool platform_embedded{true};
     bool platform_attach_to_process_window{true};
     unsigned platform_toggle_key{0x2d};

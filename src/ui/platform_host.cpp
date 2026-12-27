@@ -983,7 +983,11 @@ public:
         if (management_window_) {
             if (const auto window = plugins_.UiResources().WindowState(
                     management_window_scope_, management_window_)) {
-                if (!window->open) cabbird::SetHostUiMenusCollapsed(true);
+                // Closing the shell in the previous session must not override Visible=1.
+                if (!window->open && !cabbird::HostUiMenusCollapsed()) {
+                    static_cast<void>(plugins_.UiResources().OpenWindow(
+                        management_window_scope_, management_window_));
+                }
                 if (window->width > 0.0F && window->height > 0.0F) {
                     management_shell_expanded_size_ = {window->width, window->height};
                     if (window->width < kPlatformMinimumShellWidth ||
@@ -7795,6 +7799,8 @@ void RunPlatform(
         });
     }
     diagnostics.standalone_window = !host.attached;
+    // Match the embedded renderer before restoring the saved shell window.
+    cabbird::SetHostUiMenusCollapsed(!config.platform_visible);
     ui_initialized = InitializePlatformUi(plugins, std::move(diagnostics), plugin_owner);
     if (!ui_initialized) {
         // A pending owner is a teardown fence. Do not expose this new ImGui
@@ -7820,9 +7826,6 @@ void RunPlatform(
             }
         }
     }
-    // Match the embedded renderer: `Visible` starts the management menu
-    // collapsed, never hidden; the overlay keeps drawing behind it.
-    cabbird::SetHostUiMenusCollapsed(!config.platform_visible);
     if (host.attached) PlaceAttachedWindow(host);
     ShowWindow(host.window, host.visible ? (host.attached ? SW_SHOWNOACTIVATE : SW_SHOWDEFAULT) : SW_HIDE);
     UpdateWindow(host.window);

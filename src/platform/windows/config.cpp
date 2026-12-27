@@ -67,7 +67,7 @@ AnalyzerConfig AnalyzerConfig::Load(const std::filesystem::path& path) {
         result.telemetry_endpoint = L"https://cabbird.bananatelemetry.uk/v1/collect";
     }
     result.platform_enabled = ReadBool(path, L"Platform", L"Enabled", true);
-    result.platform_visible = ReadBool(path, L"Platform", L"Visible", false);
+    result.platform_visible = ReadBool(path, L"Platform", L"Visible", result.platform_visible);
     result.platform_embedded = ReadBool(path, L"Platform", L"Embedded", true);
     result.platform_attach_to_process_window =
         ReadBool(path, L"Platform", L"AttachToProcessWindow", true);
