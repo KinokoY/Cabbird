@@ -5214,6 +5214,8 @@ private:
     }
 
     std::string VirtualKeyName(const std::uint32_t key) const {
+        if (key == VK_INSERT) return ImGui::GetKeyName(ImGuiKey_Insert);
+        if (key == VK_DELETE) return ImGui::GetKeyName(ImGuiKey_Delete);
         const auto fallback = [&] {
             const std::string key_text = std::to_string(key);
             const std::array<std::string_view, 1> arguments{key_text};

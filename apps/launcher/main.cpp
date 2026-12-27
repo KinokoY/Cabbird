@@ -233,10 +233,12 @@ std::string PathUtf8(const std::filesystem::path& path) {
 }
 
 std::string VirtualKeyName(const std::uint32_t key) {
+    // Some layouts map these keys to the same scan codes as Numpad 0 and Decimal.
+    if (key == VK_INSERT) return ImGui::GetKeyName(ImGuiKey_Insert);
+    if (key == VK_DELETE) return ImGui::GetKeyName(ImGuiKey_Delete);
     const std::string fallback = "Key " + std::to_string(key);
     const UINT scan_code = MapVirtualKeyW(key, MAPVK_VK_TO_VSC_EX);
     wchar_t buffer[64]{};
-    // Preserve the extended-key bit so Insert isn't labeled as Numpad 0.
     const LONG parameter = MAKELONG(0, MAKEWORD(LOBYTE(scan_code), HIBYTE(scan_code) == 0xe0));
     if (GetKeyNameTextW(parameter, buffer, static_cast<int>(std::size(buffer))) <= 0) {
         return fallback;
