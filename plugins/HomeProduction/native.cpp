@@ -134,7 +134,7 @@ struct Catalog {
         int limit = Int(r, row, "get_numberLimit");
         if (limit <= 0)
             limit = r.Value<int>(Call(r, module, "GetMaxCanProductNum", "System.Int32", {"System.Int32"}, {&id}));
-        recipe.products[grade] = {id, limit};
+        recipe.products[grade] = {id, limit, rewards->front().item, rewards->front().per};
         for (const auto& output : *rewards) data.names.try_emplace(output.item);
         const auto kind = recipe.cook ? home_names::Recipe : home_names::Item;
         if (const auto* name = home_names::Shared().Find(kind, recipe.cook ? recipe.id : rewards->front().item))
@@ -273,10 +273,11 @@ Site ReadSite(Runtime& r, Object* build, int capacity, double now) {
     int waiting{};
     for (auto* entry : r.Items(products, 256)) {
         const auto value = [&](std::string_view key) { return r.Read<std::uint32_t>(entry, key, "System.UInt32"); };
-        site.queue.push_back(static_cast<int>(value("productId")));
         const int remaining = static_cast<int>(value("totalCount"));
+        const int completed = static_cast<int>(value("finishCount"));
+        site.queue.push_back({static_cast<int>(value("productId")), std::int64_t{remaining} + completed});
         site.remaining += remaining;
-        site.done += static_cast<int>(value("finishCount"));
+        site.done += completed;
         if (!remaining) continue;
         const double end = value("totalFinishTime");
         if (end > 0) {
@@ -295,10 +296,16 @@ void ReadLive(Runtime& r, Object* module, const Layout& layout, const Buildings&
         facility.sites.clear();
         const auto found = builds.find(facility.id);
         if (found == builds.end()) continue;
-        const auto capacity = r.Value<int>(Call(r, module, "GetMaxproduceQueueNum", "System.Int32",
-                                                {"System.Int32"}, {&facility.id}));
-        for (auto* build : found->second) facility.sites.push_back(ReadSite(r, build, capacity, now));
-        std::sort(facility.sites.begin(), facility.sites.end(), [](const Site& a, const Site& b) { return a.guid < b.guid; });
+        try {
+            const auto capacity = r.Value<int>(Call(r, module, "GetMaxproduceQueueNum", "System.Int32",
+                                                    {"System.Int32"}, {&facility.id}));
+            for (auto* build : found->second) facility.sites.push_back(ReadSite(r, build, capacity, now));
+            std::sort(facility.sites.begin(), facility.sites.end(), [](const Site& a, const Site& b) { return a.guid < b.guid; });
+        } catch (const std::runtime_error& error) {
+            // Never use a partial group as the available capacity of a facility.
+            facility.sites.clear();
+            data.diagnostic = "Queue read failed facility=" + std::to_string(facility.id) + ": " + error.what();
+        }
     }
     auto* bag = r.Invoke(r.Method(kWorld, "get_BagMgr", "Azur.Gameplay.PlayerModule.BagManager", {}, true));
     Object* mine{};
@@ -365,8 +372,13 @@ Snapshot Scan(Runtime& r, const Layout& layout) {
         if (page == layout.pages.end()) continue;
         Facility facility;
         facility.id = id;
-        facility.name = Name(r, Call(r, instances.front(), "GetBuildConfig", "Azur.Gameplay.Table.TDHomeBuilding"), id);
-        catalog.Recipes(facility, page->second);
+        try {
+            facility.name = Name(r, Call(r, instances.front(), "GetBuildConfig", "Azur.Gameplay.Table.TDHomeBuilding"), id);
+            catalog.Recipes(facility, page->second);
+        } catch (const std::runtime_error& error) {
+            snapshot.diagnostic = "Catalog read failed facility=" + std::to_string(id) + ": " + error.what();
+            continue;
+        }
         if (!facility.recipes.empty()) snapshot.facilities.push_back(std::move(facility));
     }
     for (auto& [id, name] : snapshot.names) {

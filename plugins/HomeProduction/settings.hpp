@@ -22,11 +22,10 @@ inline Json Schema() {
                      {"items", Json::array({integer(1), integer(minimum)})}});
     };
     const Json boolean{{"type", "boolean"}};
-    const auto condition = ObjectSchema({{"item", integer(1)}, {"op", integer(0, 2)}, {"value", integer(0)}});
     const auto rule = ObjectSchema({
         {"recipe", integer(1)}, {"minimum", integer(1)}, {"grades", integer(0, 31)},
         {"descending", boolean}, {"reserves", pairs(0)}, {"choices", pairs(1)},
-        {"mode", integer(0, 2)}, {"any", boolean}, {"conditions", list(condition)},
+        {"mode", integer(0, 1)}, {"maximum", integer(0)}, {"needsReview", boolean},
     });
     const auto facility = ObjectSchema({{"id", integer(1)}, {"rules", list(rule)}});
     return ObjectSchema({
@@ -40,14 +39,11 @@ inline Json Encode(const Settings& settings) {
     for (const auto& facility : settings.facilities) {
         Json rules = Json::array();
         for (const auto& rule : facility.rules) {
-            Json conditions = Json::array();
-            for (const auto& condition : rule.conditions)
-                conditions.push_back({{"item", condition.item}, {"op", condition.op}, {"value", condition.value}});
             // Integer-keyed maps are stored as arrays of [key, value] pairs.
             rules.push_back({
                 {"recipe", rule.recipe}, {"minimum", rule.minimum}, {"grades", rule.grades},
                 {"descending", rule.descending}, {"reserves", rule.reserves}, {"choices", rule.choices},
-                {"mode", rule.mode}, {"any", rule.any}, {"conditions", std::move(conditions)},
+                {"mode", rule.mode}, {"maximum", rule.maximum}, {"needsReview", rule.needsReview},
             });
         }
         facilities.push_back({{"id", facility.id}, {"rules", std::move(rules)}});
@@ -98,12 +94,18 @@ inline Settings Decode(const Json& doc) {
             rule.descending = source.at("descending").get<bool>();
             rule.reserves = pairs(source.at("reserves"), 0);
             rule.choices = pairs(source.at("choices"), 1);
-            rule.mode = static_cast<Mode>(integer(source.at("mode"), 0, 2));
-            rule.any = source.at("any").get<bool>();
-            for (const auto& condition : rows(source.at("conditions"))) {
-                require(condition.size() == 3);
-                rule.conditions.push_back({integer(condition.at("item"), 1),
-                    static_cast<Compare>(integer(condition.at("op"), 0, 2)), integer(condition.at("value"))});
+            if (source.contains("conditions")) {
+                // Old normal rules applied reserves and ingredient choices too.
+                // Never silently turn active comparisons or a filler into an uncapped run.
+                const int mode = integer(source.at("mode"), 0, 2);
+                require(source.at("any").is_boolean() && source.at("conditions").is_array());
+                rule.needsReview = mode != 0;
+                if (rule.needsReview || !rule.reserves.empty() || !rule.choices.empty() ||
+                    rule.grades != Rule{}.grades || rule.descending) rule.mode = Mode::Conditional;
+            } else {
+                rule.mode = static_cast<Mode>(integer(source.at("mode"), 0, 1));
+                rule.maximum = integer(source.at("maximum"));
+                rule.needsReview = source.at("needsReview").get<bool>();
             }
         }
     }

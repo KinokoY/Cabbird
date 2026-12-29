@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "id": "cabbird.home-production",
   "name": "Home Production",
-  "description": "Plan production by facility priority, material reserves and stock conditions.",
+  "description": "Plan production by facility priority, material reserves and output stock limits.",
   "author": "KinoKoY",
   "license": "AGPL-3.0-only",
   "version": "0.1.0",

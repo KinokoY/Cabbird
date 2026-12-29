@@ -47,10 +47,15 @@ CabbirdStatusV1 CABBIRD_CALL Tick(void* raw, const CabbirdIl2CppApiV2* api) noex
     try {
         if (!api) return Status(CABBIRD_STATUS_V1_UNAVAILABLE);
         native::Runtime runtime(*api, &c.cache);
-        c.session.Tick(runtime, c.layout, c.action);
+        const auto previousDiagnostic = c.session.view.snapshot.diagnostic;
+        c.session.Tick(runtime, c.layout, c.action, Clock::now());
         const auto& view = c.session.view;
-        if (c.action != Action::None && !view.snapshot.diagnostic.empty()) c.Warn(view.snapshot.diagnostic);
-        if (view.phase == Phase::Unconfirmed) c.Warn("HomeProduction: request not confirmed, stopped without retry");
+        if (!view.snapshot.diagnostic.empty() && previousDiagnostic != view.snapshot.diagnostic)
+            c.Warn(view.snapshot.diagnostic);
+        if (!c.session.event.empty()) {
+            const auto level = c.session.warning ? CABBIRD_CORE_LOG_LEVEL_V1_WARNING : CABBIRD_CORE_LOG_LEVEL_V1_INFO;
+            c.core->log(c.core->user, level, StringView("HomeProduction: " + c.session.event));
+        }
         return Ok();
     } catch (const std::exception& error) {
         c.Warn(error.what());

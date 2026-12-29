@@ -1,5 +1,6 @@
 #pragma once
 
+#include "confirmation.hpp"
 #include "planner.hpp"
 
 #include <algorithm>
@@ -15,16 +16,10 @@ inline const Site* FindSite(const Snapshot& snapshot, std::uint32_t guid) {
     return nullptr;
 }
 
-inline int Matches(const Site& site, const Order& order) {
-    return static_cast<int>(std::count_if(site.queue.begin(), site.queue.end(), [&](int id) {
-        return id == order.product || id == order.recipe;
-    }));
-}
-
 struct Dispatch {
     std::size_t index{};
     std::uint32_t guid{};
-    int before{};
+    OrderEvidence evidence;
 };
 
 // A run owns only its unsubmitted work and a finite budget. A fresh start
@@ -37,13 +32,29 @@ struct Batch {
         used.clear();
         budget = view.snapshot.stock;
         view.sent.clear();
-        view.plan = BuildPlan(settings, view.snapshot);
+        // A collection can fail before the initial stock snapshot is frozen.
+        auto active = settings;
+        std::erase_if(active.facilities, [&](const FacilityRules& f) { return view.paused.contains(f.id); });
+        view.plan = BuildPlan(active, view.snapshot);
         view.phase = Phase::Running;
     }
 
     static void Spend(Stock& stock, const Order& order) {
         for (const auto& material : order.materials)
             stock.at(material.item) -= material.per * order.units;
+    }
+
+    static void Pause(View& view, int facility, Failure failure) {
+        view.paused.try_emplace(facility, failure);
+        std::erase_if(view.plan.orders, [facility](const Order& order) { return order.facility == facility; });
+    }
+
+    void Unconfirmed(View& view, const Dispatch& request) {
+        const auto& order = view.plan.orders.at(request.index);
+        // The server may have accepted this order. Charge its full cost once
+        // against the frozen budget, without claiming it as confirmed.
+        Spend(budget, order);
+        Pause(view, order.facility, {FailureKind::Order, order.recipe, order.units});
     }
 
     Dispatch Next(View& view, const Settings& settings) {
@@ -54,19 +65,26 @@ struct Batch {
             count = std::min(count, found->second);
         }
         Stock available = budget;
+        OutputStock output(view.snapshot);
         std::set<int> blocked;
         std::set<int> protectedItems;
         auto& orders = view.plan.orders;
         for (std::size_t i = 0; i < orders.size();) {
             auto& order = orders[i];
             const auto fac = std::ranges::find(view.snapshot.facilities, order.facility, &Facility::id);
-            if (fac == view.snapshot.facilities.end() || fac->sites.empty())
-                throw std::runtime_error("Production facility unavailable");
+            if (fac == view.snapshot.facilities.end() ||
+                std::ranges::none_of(fac->sites, [](const Site& site) { return site.capacity > 0; })) {
+                Pause(view, order.facility, {FailureKind::Missing});
+                continue;
+            }
             const auto& rules = std::ranges::find(settings.facilities, order.facility, &FacilityRules::id)->rules;
             const auto& rule = *std::ranges::find(rules, order.recipe, &Rule::recipe);
-            const int units = AllowedUnits(rule, order, available);
+            const auto& recipe = *std::ranges::find(fac->recipes, order.recipe, &Recipe::id);
+            Reason reason = Reason::Materials;
+            order.units = output.Limit(rule, recipe, order, reason);
+            const int units = order.units ? AllowedUnits(rule, order, available) : 0;
             if (!units) {
-                view.plan.skipped.push_back({order.facility, order.recipe, Reason::Materials});
+                view.plan.skipped.push_back({order.facility, order.recipe, reason});
                 orders.erase(orders.begin() + i);
                 continue;
             }
@@ -81,16 +99,16 @@ struct Batch {
                     if (!target || site.queue.size() < target->queue.size()) target = &site;
                 }
             }
-            if (target) return {i, target->guid, Matches(*target, order)};
+            if (target) return {i, target->guid, CaptureOrder(*target, order, view.snapshot.stock, recipe)};
             // Keep this order's share when a different facility can work now.
             blocked.insert(fac->id);
             // Spending below an earlier recipe's reserve before it gets a free
             // slot would invert the priority, even if both orders fit in total.
-            for (const auto& [item, keep] : rule.reserves)
-                if (keep > 0) protectedItems.insert(item);
-            if (rule.mode != Mode::Normal)
-                for (const auto& condition : rule.conditions) protectedItems.insert(condition.item);
+            if (rule.mode == Mode::Conditional)
+                for (const auto& [item, keep] : rule.reserves)
+                    if (keep > 0) protectedItems.insert(item);
             Spend(available, order);
+            output.Reserve(order);
             ++i;
         }
         return {};
@@ -100,7 +118,7 @@ struct Batch {
         auto& orders = view.plan.orders;
         const auto& order = orders.at(request.index);
         const auto* site = FindSite(view.snapshot, request.guid);
-        if (!site || Matches(*site, order) <= request.before) return false;
+        if (!site || !OrderConfirmed(request.evidence, *site, order, view.snapshot.stock)) return false;
         Spend(budget, order);
         used.insert(request.guid);
         ++view.sent[{order.facility, order.recipe}];
